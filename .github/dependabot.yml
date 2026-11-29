@@ -25,5 +25,6 @@ updates:
         - verus_*
     package-ecosystem: cargo
     schedule:
-      interval: daily
+      cronjob: 7 22 * * *
+      interval: cron
     target-branch: dev

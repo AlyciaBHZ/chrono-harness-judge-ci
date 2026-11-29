@@ -35,7 +35,7 @@ install_resolver_artifact: {"version": "0.1.1", "linux_sha256": "8fd9f01086ad928
 dependabot_auto_merge: true
 dependabot_updates:
 - {"package-ecosystem": "github-actions", "directory": "/", "schedule": {"interval": "daily"}, "groups": {"github-actions": {"patterns": ["*"]}}}
-- {"package-ecosystem": "cargo", "schedule": {"interval": "daily"}, "groups": {"cargo": {"patterns": ["*"], "exclude-patterns": ["vstd", "verus_*"]}, "verus": {"patterns": ["vstd", "verus_*"]}}, "directories": ["/crates/judge-ci", "/crates/judge-ci-tests"]}
+- {"package-ecosystem": "cargo", "schedule": {"interval": "cron", "cronjob": "7 22 * * *"}, "groups": {"cargo": {"patterns": ["*"], "exclude-patterns": ["vstd", "verus_*"]}, "verus": {"patterns": ["vstd", "verus_*"]}}, "directories": ["/crates/judge-ci", "/crates/judge-ci-tests"]}
 strict_host_adapters: {"verus_macro_crate": "vstd"}
 roadmap_actions_lock: true
 host_release_artifact: {"version": "0.1.12", "linux_sha256": "06f52284ad8b12a71d2402f9b844863af1a10f123b6373f6373b064487da7ab4", "macos_sha256": "148ca8ee0ba4bfb688799aae65b73a9bdd36ac3c0e03d47cade37fc1da48089e"}
