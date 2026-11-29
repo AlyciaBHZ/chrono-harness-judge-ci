@@ -23,13 +23,13 @@ pub fn landed_dependency_sources() -> (&'static str, &'static str, &'static str,
 }
 
 pub fn matches_landed_dependency_release(selector: &String, workflow: &String, decisions: &String, report: &String) -> (matched: bool)
-    ensures matched == (selector@ == "85c87aa0050f776955913c42c28bc2b4a0caef2ee7661786c02ad834f31891b7"@
-        && workflow@ == "c981c3f6c2111eec2bd5b7718a4e4e84f89b57e6e69260d50332b7f2fc97764d"@
+    ensures matched == (selector@ == "bb03c9a642606db9c525c0d9bf2ac02e7ae025e70d261c519085a9e7e02b2457"@
+        && workflow@ == "8b6c19bc827b3d4f2016eb1b7a36cdc71832a2301b7c326f8737d237c4a09bae"@
         && decisions@ == "c991e20bc06c367feca8ddf59256406d209bf28842aa01655941303314f16be1"@
         && report@ == "9fa5c9b9a47ce06a582d72d51ec6cd6fee8212729080b16dadb2322a147eec85"@),
 {
-    *selector == "85c87aa0050f776955913c42c28bc2b4a0caef2ee7661786c02ad834f31891b7".to_string()
-        && *workflow == "c981c3f6c2111eec2bd5b7718a4e4e84f89b57e6e69260d50332b7f2fc97764d".to_string()
+    *selector == "bb03c9a642606db9c525c0d9bf2ac02e7ae025e70d261c519085a9e7e02b2457".to_string()
+        && *workflow == "8b6c19bc827b3d4f2016eb1b7a36cdc71832a2301b7c326f8737d237c4a09bae".to_string()
         && *decisions == "c991e20bc06c367feca8ddf59256406d209bf28842aa01655941303314f16be1".to_string()
         && *report == "9fa5c9b9a47ce06a582d72d51ec6cd6fee8212729080b16dadb2322a147eec85".to_string()
 }
