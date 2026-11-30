@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "repository": "chrono-harness/chrono-harness-judge-ci",
+  "requirements": [
+    {
+      "id": "judge-ci/section-scoped-collection",
+      "title": "限定范围结果收集与登记",
+      "requires": [],
+      "text": "scoped judge-ci 经明确适配器复用 routes 计划及 projects 执行／回执逻辑。当前宿主操作顺序只由 FILEMAP 管理，scoped 选测与环境的适用范围仍按当前合同标明。ci 负责 workflow 生成与事件准备，instructions 独立。bootstrap 使用登记的 Rust 工具链和 locked build action；构建、验证、CI 与存储总成本未测。\n\nscoped `chrono-ci-check/v2` 必须明确 `policy.facts_config` 为 `.chrono-harness/` 下路径，在获取对象前选择候选 full-v3 或 schema4 Git 绑定。schema4 可只声明工具并显式采用 null 版本预期；同一运行的实际执行物身份和原结果由读取器产生并逐调用保护。需要预期身份的消费者须另有 §1.1 的必要性终点，不能为了记录环境而维护主机白名单；显式预期仍严格核验。同一 Reader 读取两端、原 commit parents、index／dirty 事实、可选 full-registration 解释及执行后事实。\n\n",
+      "origin": [
+        1251,
+        1254
+      ]
+    },
+    {
+      "id": "judge-ci/section-bind-output",
+      "title": "本地与离线报告的同源绑定",
+      "requires": [],
+      "text": "本地 judge-ci 与离线 collection 另共用同源 `bind_operation_output`，按完整操作文本选择唯一登记方法，\n核对同一原回执的操作、完整参数、实际退出及失败，再共同准入原报告、编译库、完整依赖和固定候选源码。\n采用证明输出合同的配方可用 `{operation_state}` 指定本次运行独占的目录，执行和离线汇总用同一运行地址展开参数。\n本宿主以操作标识命名该目录中的库和依赖文件。操作通过、全部自有进程已加入且结果回执已持久保存后，所有者核原文件并释放这两份编译输出。\n后续使用方读取回执中的库身份及完整依赖字节。失败或中断现场由本次运行目录的保管者接收。直接 managed use 将同一配方绑定到自己保管的进程目录，并向调用方返回实际命令。\n只有明确声明证明合同的成功操作才返回原报告与源码的类型化证明条目；普通成功、失败或阻断不产生条目。\n对声明为 passed 的普通操作，返回成功且无证明条目，当且仅当存在唯一登记方法、完整原操作和参数匹配、\n原进程退出 0 且无失败，并且没有编译库或依赖观察；该充要合同也由同源 Verus 证明。\n标准 JSON 解码只关联原字节和类型化字段，不决定准入；方法查找、比较与全部准入分支归 Verus。\n这项组合仍不建立文件到证明根的全仓覆盖，也不代替编译产物与实际生产调用的完整对应。\n",
+      "origin": [
+        1462,
+        1471
+      ]
+    }
+  ],
+  "deliveries": []
+}
