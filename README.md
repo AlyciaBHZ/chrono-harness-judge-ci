@@ -4,8 +4,6 @@
 
 在仓库根目录运行 `mise exec -- ./check.sh`。本仓的 mise 配置固定 Verus 版本，按变更验证CI 原件准入与汇总。
 
-[固定来源](https://github.com/ChronoAIProject/chrono-harness/tree/5f6892dfa2f73675a84e4ebdc3b06eb83b824d6e/crates/judge-ci)
-
 产品和测试从本仓源码与 crates.io 锁文件独立构建。运行时通过宿主安装的 `chrono-harness` 获取固定两端的 Git 事实、原进程回执、受保留策略管理的文件和准备阶段身份，通过 `chrono-judge-routes` 查询执行单元、计划与回执。部署时使用本仓 mise 配置中的发行版本及 SHA-256。
 
 ## CI 输入查询
@@ -78,4 +76,4 @@ CI 的 Rust 产品及测试清单不再依赖 registration 源码。历史 Rust 
 
 限定范围的调度和收集读取 routes v2 计划。超过 9007199254740991 的操作超时在计划、工具观察与回执中采用十进制字符串，重读时恢复完整 u64，校验由已安装的 routes 执行。
 
-新功能或公开行为变化在实现 PR 中同步更新对应条款及验收依据。可按稳定 ID 查阅依赖及已登记的版本记录。[本产品规范](spec/catalog.json) · [版本与发布规范](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/versions.md)
+在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `python3 spec/query.py list judge-ci` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
