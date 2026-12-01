@@ -1,0 +1,6 @@
+[tools."http:chrono-judge-ci"]
+version = "0.1.16"
+bin = "chrono-judge-ci"
+[tools."http:chrono-judge-ci".platforms]
+linux-x64 = { url = "https://github.com/chrono-harness/chrono-harness-judge-ci/releases/download/v0.1.16/chrono-judge-ci-linux-x86_64", checksum = "sha256:0b9e183b29aa50b6a474bb26cd6a2468d537632d77a31152e5efcee29ea3cc78" }
+macos-arm64 = { url = "https://github.com/chrono-harness/chrono-harness-judge-ci/releases/download/v0.1.16/chrono-judge-ci-macos-aarch64", checksum = "sha256:e33fd50962de1f874606387c1f8ab9f275cf0b234272744711a09d14f86a1575" }
