@@ -26,9 +26,9 @@ pub fn roadmap_repository(checkout: bool, owner_id: u64, repo_id: u64) -> (accep
 }
 /// The native caller hashes the actual UTF-8 bytes embedded above.
 pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
-    ensures accepted == (script@ == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a"@ && workflow@ == "539bb0e6c46e5f8624023142bb1068cfed3b00eff91cdf070dfc7829272f6f46"@),
+    ensures accepted == (script@ == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a"@ && workflow@ == "6cd68040a65b7a4b7022d465e0e3e57592051cf1670baf1db02807acd191933a"@),
 {
-    *script == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a".to_string() && *workflow == "539bb0e6c46e5f8624023142bb1068cfed3b00eff91cdf070dfc7829272f6f46".to_string()
+    *script == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a".to_string() && *workflow == "6cd68040a65b7a4b7022d465e0e3e57592051cf1670baf1db02807acd191933a".to_string()
 }
 }
 
@@ -43,6 +43,55 @@ mod native {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect()
+    }
+
+    fn pinned_release_verifier(workflow: &str) -> Option<String> {
+        let prefix = "        uses: chrono-harness/chrono-harness-host-release@";
+        let mut used = None;
+        let mut projected = String::with_capacity(workflow.len());
+        for line in workflow.split_inclusive('\n') {
+            let Some(reference) = line.strip_prefix(prefix) else {
+                projected.push_str(line);
+                continue;
+            };
+            let sha = reference.strip_suffix('\n')?;
+            if sha.len() != 40
+                || !sha
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                || sha.bytes().all(|b| b == b'0')
+                || used.is_some_and(|other| other != sha)
+            {
+                return None;
+            }
+            used = Some(sha);
+            projected.push_str(prefix);
+            projected.push_str("PINNED\n");
+        }
+        used.map(|_| projected)
+    }
+
+    #[test]
+    fn release_verifier_requires_one_pinned_revision() {
+        let (_, workflow) = deployed_roadmap();
+        let prefix = "        uses: chrono-harness/chrono-harness-host-release@";
+        let original = workflow
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .unwrap();
+        let alternative = if original.starts_with('a') {
+            "b".repeat(40)
+        } else {
+            "a".repeat(40)
+        };
+        let all = workflow.replace(original, &alternative);
+        assert_eq!(
+            pinned_release_verifier(workflow),
+            pinned_release_verifier(&all)
+        );
+        let one = workflow.replacen(original, &alternative, 1);
+        assert!(pinned_release_verifier(&one).is_none());
+        assert!(pinned_release_verifier(&workflow.replace(original, "stable")).is_none());
     }
 
     fn locked_roadmap_reference<'a>(
@@ -121,7 +170,8 @@ mod native {
         let lock = deployed_roadmap_lock();
         let script_hash = roadmap_digest(script);
         let accepted = |candidate: &str, lock: &str| {
-            roadmap_structure(candidate, lock)
+            pinned_release_verifier(candidate)
+                .and_then(|pinned| roadmap_structure(&pinned, lock))
                 .is_some_and(|structure| roadmap_matches(&script_hash, &roadmap_digest(&structure)))
         };
         for (expected, changed) in [
@@ -150,7 +200,9 @@ mod native {
     fn deployed_roadmap_matches_the_selected_template() {
         let (script, workflow) = deployed_roadmap();
         let script_hash = roadmap_digest(script);
-        let structure = roadmap_structure(workflow, deployed_roadmap_lock())
+        let pinned = pinned_release_verifier(workflow)
+            .expect("expected one fixed chrono-host-release revision throughout the roadmap");
+        let structure = roadmap_structure(&pinned, deployed_roadmap_lock())
             .expect("the roadmap action references must belong to their GitHub workflow lock");
         let workflow_hash = roadmap_digest(&structure);
         assert!(
