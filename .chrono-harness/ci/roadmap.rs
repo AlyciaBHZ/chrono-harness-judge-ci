@@ -5,6 +5,10 @@ use vstd::prelude::verus;
 use vstd::prelude::*;
 
 verus! {
+pub fn deployed_ci_installer() -> (source: &'static str) {
+    include_str!("../../.chrono-harness/ci/install.sh")
+}
+
 /// Both deployed files are inputs to this proof compilation and its native test.
 pub fn deployed_roadmap() -> (&'static str, &'static str) {
     (include_str!("../../.github/roadmap.cjs"), include_str!("../../.github/workflows/issue-roadmap.yml"))
@@ -156,4 +160,18 @@ mod native {
         assert!(!roadmap_matches(&workflow_hash, &workflow_hash));
         assert!(!roadmap_matches(&script_hash, &script_hash));
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn hosted_installer_selects_verified_component_paths() {
+    let installer = deployed_ci_installer();
+    assert!(installer.contains("CHRONO_CI_EXECUTABLE:?missing fixed chrono-ci"));
+    assert!(
+        installer
+            .contains("CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE:?missing fixed chrono-host-bootstrap")
+    );
+    assert!(
+        installer.contains(r#""$RUNNER_TEMP"/chrono-component.*/"$tool") test -x "$executable""#)
+    );
 }

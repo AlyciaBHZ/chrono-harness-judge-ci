@@ -74,7 +74,16 @@
           "kind": "test-execution",
           "to": "test:judge-ci-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": ".chrono-harness/ci/roadmap.rs",
+            "operation": "verify.roadmap-adapters"
+          }
+        ]
+      }
     },
     {
       "path": ".chrono-harness/ci/roadmap.rs",
@@ -494,6 +503,22 @@
             "operation": "verify.host-installation"
           }
         ]
+      }
+    },
+    {
+      "path": ".chrono-harness/ci/fixed-components/action.yml",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-ci-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
       }
     },
     {
