@@ -80,6 +80,13 @@ fn scoped_endpoints_and_original_preparation_keep_their_coordinates() {
     expect(adopted_base_matches(Some("before"), "before"));
     expect(!adopted_base_matches(Some("after"), "before"));
     expect(!adopted_base_matches(None, "before"));
+    use policy::request_wire::first_registration;
+    expect(first_registration(false, false, Some("before"), "before"));
+    expect(!first_registration(false, false, None, "before"));
+    expect(!first_registration(false, false, Some("after"), "before"));
+    expect(!first_registration(true, false, Some("before"), "before"));
+    expect(!first_registration(false, true, Some("before"), "before"));
+    expect(!first_registration(true, true, Some("before"), "before"));
     expect(collection_scope(Some("collect")));
     expect(!collection_scope(Some("example")));
     expect(!collection_scope(None));

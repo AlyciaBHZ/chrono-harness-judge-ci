@@ -1688,11 +1688,13 @@ fn inventory_profile(
     let program = program.to_str().ok_or("non-UTF8 registration executable")?;
     let query = Query::scoped(root, &p)?;
     let previous;
+    let mut unregistered_base = None;
     let base = crate::wire::scoped_base(req.initial, req.base.as_deref())?;
     let old = if let Some(base) = base {
         verify_oid(reader, root, base)?;
         let base_tree = tree(reader, root, base)?;
-        let op = if base_tree.contains_key(&req.config_path) {
+        let has_profile = base_tree.contains_key(&req.config_path);
+        let op = if has_profile {
             let c: CheckConfig = decode(&at(reader, root, base, &req.config_path)?)?;
             let op = policy(root, &c)?;
             previous = c.schema;
@@ -1705,25 +1707,42 @@ fn inventory_profile(
                 return Err("base profile absent; explicit exact adoption_base required".into());
             }
             previous = "none".to_owned();
-            // Adoption projects the explicitly supplied bindings onto the real base registry;
-            // it never fabricates a base tree or executes historical operations.
             let mut adopted = p.clone();
             adopted
                 .required_inputs
                 .retain(|path| base_tree.contains_key(path));
             adopted
         };
-        let base_tools = endpoint_tools(reader, root, base, &op)?;
-        Some(snapshot(
-            reader,
-            root,
+        // Historical registrations, even partial ones, must go through their
+        // ordinary validation. Only a genuinely unregistered fixed endpoint
+        // has no old declarations or retired test bindings to read.
+        let has_registration = p
+            .registration_config
+            .iter()
+            .chain(p.facts_config.iter())
+            .chain([&p.filemap, &p.projects])
+            .any(|path| base_tree.contains_key(path));
+        if crate::wire::first_registration(
+            has_profile,
+            has_registration,
+            p.adoption_base.as_deref(),
             base,
-            op,
-            base_tools,
-            &query,
-            program,
-            !base_tree.contains_key(&req.config_path),
-        )?)
+        ) {
+            unregistered_base = Some(base_tree);
+            None
+        } else {
+            let base_tools = endpoint_tools(reader, root, base, &op)?;
+            Some(snapshot(
+                reader,
+                root,
+                base,
+                op,
+                base_tools,
+                &query,
+                program,
+                !has_profile,
+            )?)
+        }
     } else {
         if !crate::wire::initial_parent_allowed(&reader.parents(root, &req.candidate)?) {
             return Err("initial requires parentless commit".into());
@@ -1744,11 +1763,28 @@ fn inventory_profile(
     for endpoint in old.iter().chain(std::iter::once(&new)) {
         units::assignments(root, &query, &new.tools, endpoint)?;
     }
-    let (paths, mut selected, mut selection_explanation, affected) =
+    let (mut paths, mut selected, mut selection_explanation, affected) =
         ci_impact(&query, program, root, old.as_ref(), &new)?;
+    if let Some(base_tree) = unregistered_base {
+        // The candidate's file rows are being adopted for the first time.
+        // Select the whole new inventory while reporting the actual Git delta.
+        if let Some(path) = base_tree.keys().find(|path| !new.tree.contains_key(*path)) {
+            return Err(format!(
+                "adoption has no previous registration for removed path: {path}"
+            ));
+        }
+        if let Some(path) = new.tree.keys().find(|path| !new.files.contains_key(*path)) {
+            return Err(format!("adoption candidate omits tracked file: {path}"));
+        }
+        paths = changed(&base_tree, &new.tree);
+        selection_explanation["registration_adoption"] = object!({
+            "base": base, "base_files": base_tree.len(), "candidate_files": new.tree.len()
+        });
+    }
+    let registered_base = base.filter(|_| old.is_some());
     let consumption = consumption::check_scoped(
         &(&*reader, root.as_path()),
-        req.base.as_deref(),
+        registered_base,
         &req.candidate,
         &p.filemap,
         |oid| {
@@ -1789,7 +1825,7 @@ fn inventory_profile(
     }
     let mut environment_policy = object!({"values":p.environment,"inherit":p.inherit_environment});
     let mut declarations = object!(new.tools.values().cloned().collect::<Vec<_>>());
-    if req.base.is_none() {
+    if registered_base.is_none() {
         if let Some(config_path) = &p.registration_config {
             let identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
             let values = identity.values;
@@ -1832,7 +1868,7 @@ fn inventory_profile(
             }
         }
     }
-    if let (Some(config_path), Some(base)) = (&p.registration_config, &req.base) {
+    if let (Some(config_path), Some(base)) = (&p.registration_config, registered_base) {
         let previous = reader.registry_snapshot(root, base, config_path)?;
         let a = previous.values;
         let b_identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
