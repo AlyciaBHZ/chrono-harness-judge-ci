@@ -269,6 +269,45 @@ fn tree(
         })
         .collect()
 }
+/// Validate a declared alias against this commit's flat blob inventory.
+#[cfg(not(verus_keep_ghost))]
+pub fn check_tree_alias(
+    tree: &BTreeMap<String, (String, String)>,
+    path: &str,
+    target: &str,
+) -> Result<(), String> {
+    let mut parent = Path::new(path).parent().unwrap_or(Path::new(""));
+    let mut suffix = target;
+    while let Some(rest) = suffix.strip_prefix("../") {
+        parent = parent
+            .parent()
+            .ok_or_else(|| format!("symlink leaves repository: {path}"))?;
+        suffix = rest;
+    }
+    relative_path(suffix)?;
+    let destination = parent.join(suffix);
+    let destination = destination.to_str().ok_or("symlink target UTF-8")?;
+    if tree
+        .get(destination)
+        .is_some_and(|(mode, _)| mode != "120000")
+    {
+        return Ok(());
+    }
+
+    // Git's recursive tree listing represents directories through their children.
+    // Admit a directory of regular blobs without following another alias.
+    let prefix = format!("{destination}/");
+    let mut children = tree
+        .range(prefix.clone()..)
+        .take_while(|(key, _)| key.starts_with(&prefix));
+    if children.clone().next().is_some() && children.all(|(_, (mode, _))| mode != "120000") {
+        return Ok(());
+    }
+    Err(format!(
+        "symlink target is not a regular file or directory of regular files: {path}"
+    ))
+}
+
 #[cfg(not(verus_keep_ghost))]
 fn policy(root: &Path, c: &CheckConfig) -> Result<Policy, String> {
     units::reference_publication(root, c)?;
@@ -678,20 +717,12 @@ fn snapshot(
             .ok_or_else(|| format!("registered path absent from {oid}: {path}"))?;
         match (mode.as_str(), f.get("symlink")) {
             ("120000", Some(Value::String(target))) => {
-                relative_path(target)?;
                 if String::from_utf8(at(reader, root, oid, path)?).map_err(|e| e.to_string())?
                     != *target
                 {
                     return Err(format!("symlink target mismatch: {path}"));
                 }
-                let dest = Path::new(path)
-                    .parent()
-                    .unwrap_or(Path::new(""))
-                    .join(target);
-                let dest = dest.to_str().ok_or("symlink target UTF-8")?;
-                if !tree.get(dest).is_some_and(|(m, _)| m != "120000") {
-                    return Err(format!("symlink target not regular: {path}"));
-                }
+                check_tree_alias(&tree, path, target)?;
             }
             ("120000", _) => return Err(format!("undeclared symlink: {path}")),
             (_, Some(_)) => return Err(format!("declared symlink is regular: {path}")),

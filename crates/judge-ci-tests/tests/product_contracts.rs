@@ -25,3 +25,36 @@ fn ci_rows_preserve_the_runner_protocol_in_both_directions() {
         assert_eq!(serde_json::to_value(report).unwrap(), raw);
     }
 }
+
+#[test]
+fn book_skill_directory_and_guide_alias_use_the_fixed_git_tree() {
+    use std::collections::BTreeMap;
+    let tree = BTreeMap::from([
+        (
+            ".claude/skills".to_string(),
+            ("120000".to_string(), String::new()),
+        ),
+        (
+            "CLAUDE.md".to_string(),
+            ("100644".to_string(), String::new()),
+        ),
+        (
+            "skills/publish/SKILL.md".to_string(),
+            ("100644".to_string(), String::new()),
+        ),
+    ]);
+    assert!(chrono_judge_ci::check_tree_alias(&tree, ".claude/skills", "../skills").is_ok());
+    assert!(chrono_judge_ci::check_tree_alias(&tree, "AGENTS.md", "CLAUDE.md").is_ok());
+    for target in [
+        "../../skills",
+        "../skill",
+        "../.claude",
+        "../missing",
+        "../",
+    ] {
+        assert!(
+            chrono_judge_ci::check_tree_alias(&tree, ".claude/skills", target).is_err(),
+            "{target}"
+        );
+    }
+}
