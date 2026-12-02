@@ -1,7 +1,7 @@
 #[cfg(not(verus_keep_ghost))]
 use chrono_judge_ci::requirements::query;
 #[cfg(not(verus_keep_ghost))]
-use chrono_judge_ci::{codec, verified_collection};
+use chrono_judge_ci::{codec, full_oid, verified_collection};
 #[cfg(not(verus_keep_ghost))]
 use std::path::Path;
 
@@ -382,4 +382,73 @@ fn book_skill_directory_and_guide_alias_use_the_fixed_git_tree() {
             "{target}"
         );
     }
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn a_gitlink_has_no_regular_file_or_directory_alias() {
+    let tree = std::collections::BTreeMap::from([
+        ("vendor/module".into(), ("160000".into(), "a".repeat(40))),
+        ("vendor/readme".into(), ("100644".into(), "b".repeat(40))),
+    ]);
+    assert!(chrono_judge_ci::check_tree_alias(&tree, "alias", "vendor/readme").is_ok());
+    for target in ["vendor/module", "vendor/module/readme", "vendor"] {
+        assert!(
+            chrono_judge_ci::check_tree_alias(&tree, "alias", target).is_err(),
+            "{target}"
+        );
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn fixed_tree_entries_distinguish_gitlinks_from_blobs() {
+    use scheduling_git::{Entry, regular_blob_mode};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let path = "vendor/module";
+    let read = |mode: &str, kind: &str, oid: &str| {
+        let mut reply: Result<BTreeMap<String, Entry>, String> =
+            serde_json::from_value(json!({"Ok":{(path):{"mode":mode,"kind":kind,"oid":oid}}}))
+                .unwrap();
+        reply
+            .as_mut()
+            .unwrap()
+            .remove(path)
+            .unwrap()
+            .into_inventory(path)
+    };
+    for oid in ["a".repeat(40), "b".repeat(64)] {
+        assert_eq!(
+            read("160000", "commit", &oid).unwrap(),
+            ("160000".into(), oid)
+        );
+    }
+
+    let oid = "c".repeat(40);
+    for mode in ["100644", "100755", "120000"] {
+        assert_eq!(
+            read(mode, "blob", &oid).unwrap(),
+            (mode.into(), oid.clone())
+        );
+    }
+    for (mode, kind) in [
+        ("160000", "blob"),
+        ("160000", "tree"),
+        ("100644", "commit"),
+        ("100755", "commit"),
+        ("120000", "commit"),
+        ("040000", "tree"),
+        ("040000", "blob"),
+    ] {
+        assert_eq!(
+            read(mode, kind, &oid).unwrap_err(),
+            format!("unsupported tree entry {path}: {mode} {kind} {oid}")
+        );
+    }
+    for bad_oid in ["deadbeef".to_owned(), "0".repeat(40), "A".repeat(40)] {
+        assert!(read("160000", "commit", &bad_oid).is_err());
+    }
+    assert!(!regular_blob_mode("160000"));
 }
