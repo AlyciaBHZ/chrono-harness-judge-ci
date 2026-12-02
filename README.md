@@ -26,6 +26,10 @@ Scoped CI reads the configured root FILEMAP and its tracked `filemap.*.json` sib
 
 scoped CI 在基线和候选的各自提交中读取根 FILEMAP 及同目录受 Git 跟踪的 `filemap.*.json`。例如，在 `.chrono-harness/FILEMAP.json` 同目录添加 `filemap.project.json` 就可以登记项目自己的文件。单表宿主可以沿用现有文件。文件校验、选测和启动消费使用 registration 判官 `filemap-view-v1` 返回的同一结果。当 `policy.filemap` 选择了登记快照之外的自定义根路径时，CI 通过 runner 的 `git-facts-v1` 操作 `filemap-at` 读取该路径及同目录的分片。
 
+A root FILEMAP with `reserved_files` opts scoped CI into the installed registration judge’s `filemap-tree-view-v1`. Each call receives that endpoint’s fixed Git paths and modes. Concrete rows feed inventory and their declared edges feed test and route selection. When a delta touches a reserved file, CI requires the same `reserved_files` in both commits. The registration owner can merge an empty reservation first, then a later change can add the matching file.
+
+根 FILEMAP 声明 `reserved_files` 时，scoped CI 调用已安装的登记判官 `filemap-tree-view-v1`，传入该端点的固定 Git 路径及模式。展开的文件行进入清单，其声明的边用于选测和路由。DELTA 涉及预留文件时，CI 要求两个提交的 `reserved_files` 一致。登记所有者可先合入尚无对应文件的预留声明，再通过后续变更新增匹配的文件。
+
 scoped CI 遇到 schema 2 的项目登记时，通过 `chrono-judge-projects check-pairs-v1` 核对变更涉及的项目或脚本。宿主在工具登记中声明 `chrono-judge-projects` 时按其 `program` 启动，否则从 PATH 解析。调用使用当前配置登记的时间和输出上限。宿主从本仓 mise 配置所列的固定发行安装项目判官。
 
 scoped 调度使用本仓 mise 配置中的独立 FILEMAP 发行。宿主可在工具登记的 `chrono-judge-filemap.program` 指定安装位置，默认从 PATH 选择。完整调度和收集从 PATH 调用 FILEMAP 和 routes，FILEMAP 通过 mixed 分类变更。调度沿用已登记的 Git 环境。收集使用原请求和登记的历史转换原件。响应中的 `git_facts` 与 `filemap_git_facts` 分别记录 CI 和 FILEMAP 实际发生的 Git 调用。

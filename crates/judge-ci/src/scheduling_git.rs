@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 #[cfg(not(verus_keep_ghost))]
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
@@ -24,12 +24,12 @@ pub(crate) struct Snapshot {
 /// Use the fixed registry snapshot for its configured FILEMAP; for a custom
 /// root, request the sibling documents from the same runner endpoint.
 #[cfg(not(verus_keep_ghost))]
-pub(crate) fn scoped_filemap(
+pub(crate) fn scoped_filemap<T>(
     path: &str,
     registration: Option<&Snapshot>,
     read_sources: impl FnOnce() -> Result<BTreeMap<String, Value>, String>,
-    project: impl FnOnce(&BTreeMap<String, Value>) -> Result<Value, String>,
-) -> Result<Value, String> {
+    project: impl FnOnce(&BTreeMap<String, Value>) -> Result<T, String>,
+) -> Result<T, String> {
     if let Some(snapshot) = registration {
         let configured = snapshot
             .values
@@ -40,6 +40,149 @@ pub(crate) fn scoped_filemap(
         }
     }
     project(&read_sources()?)
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub(crate) type InventoryTree = BTreeMap<String, (String, String)>;
+
+#[cfg(not(verus_keep_ghost))]
+#[derive(Deserialize)]
+pub(crate) struct FilemapView {
+    filemap: Value,
+    file_origins: Option<BTreeMap<String, FileOrigin>>,
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[derive(Deserialize)]
+struct FileOrigin {
+    path: String,
+    pointer: String,
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[derive(Debug)]
+pub(crate) struct FilemapReservations {
+    declarations: Value,
+    paths: BTreeSet<String>,
+    projected_root: Value,
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn project_filemap(
+    path: &str,
+    documents: &BTreeMap<String, Value>,
+    tree: &InventoryTree,
+    read: impl FnOnce(&str, &Value) -> Result<FilemapView, String>,
+) -> Result<(Value, Option<FilemapReservations>), String> {
+    let Some(root) = documents
+        .get(path)
+        .filter(|root| root.get("reserved_files").is_some())
+    else {
+        let view = read(
+            "filemap-view-v1",
+            &json!({"path":path,"documents":documents}),
+        )?;
+        return Ok((view.filemap, None));
+    };
+    let modes: BTreeMap<_, _> = tree.iter().map(|(path, (mode, _))| (path, mode)).collect();
+    let view = read(
+        "filemap-tree-view-v1",
+        &json!({"path":path,"documents":documents,"tree":modes}),
+    )?;
+    if view.filemap.get("reserved_files").is_some() {
+        return Err("E_FILEMAP_RESERVATION: tree view did not consume reserved_files".into());
+    }
+    let origins = view
+        .file_origins
+        .ok_or("E_FILEMAP_RESERVATION: missing file origins")?;
+    let mut paths = BTreeSet::new();
+    for (file, origin) in origins {
+        if let Some(index) = origin.pointer.strip_prefix("/reserved_files/") {
+            if origin.path != path
+                || index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| root["reserved_files"].get(i))
+                    .is_none()
+                || !tree
+                    .get(&file)
+                    .is_some_and(|(mode, _)| regular_blob_mode(mode))
+            {
+                return Err(format!(
+                    "E_FILEMAP_RESERVATION: invalid reservation origin for {file}"
+                ));
+            }
+            paths.insert(file);
+        }
+    }
+
+    // The document endpoints compose shards themselves. Append only generated
+    // rows to the root copy, preserving all original literal rows and shards.
+    let mut projected_root = root.clone();
+    let declarations = projected_root
+        .as_object_mut()
+        .and_then(|root| root.remove("reserved_files"))
+        .ok_or("E_FILEMAP_RESERVATION: missing root declarations")?;
+    let files = projected_root["files"]
+        .as_array_mut()
+        .ok_or("E_FILEMAP_RESERVATION: missing root files")?;
+    let projected_files = view.filemap["files"]
+        .as_array()
+        .ok_or("E_FILEMAP_RESERVATION: missing projected files")?;
+    files.extend(
+        projected_files
+            .iter()
+            .filter(|row| {
+                row["path"]
+                    .as_str()
+                    .is_some_and(|file| paths.contains(file))
+            })
+            .cloned(),
+    );
+    Ok((
+        view.filemap,
+        Some(FilemapReservations {
+            declarations,
+            paths,
+            projected_root,
+        }),
+    ))
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl FilemapReservations {
+    pub(crate) fn project_registration(&self, path: &str, registration: &mut Snapshot) {
+        let configured =
+            registration.values[&registration.effective_path]["registries"]["filemap"].as_str();
+        if registered_filemap_matches(configured, path) {
+            registration
+                .values
+                .insert(path.to_owned(), self.projected_root.clone());
+        }
+    }
+
+    /// A delta involving reserved paths must use declarations already fixed in the base.
+    pub(crate) fn check_delta(
+        before: Option<&Self>,
+        after: Option<&Self>,
+        base: &InventoryTree,
+        candidate: &InventoryTree,
+    ) -> Result<(), String> {
+        if before.map(|view| &view.declarations) == after.map(|view| &view.declarations) {
+            return Ok(());
+        }
+        if let Some(path) = before
+            .into_iter()
+            .chain(after)
+            .flat_map(|view| &view.paths)
+            .find(|path| base.get(*path) != candidate.get(*path))
+        {
+            return Err(format!(
+                "E_FILEMAP_RESERVATION: changed reserved path {path} requires unchanged base declarations"
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(not(verus_keep_ghost))]

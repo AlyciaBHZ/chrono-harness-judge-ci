@@ -170,6 +170,7 @@ impl Policy {
 struct Snapshot {
     registry: Value,
     filemap: Value,
+    reservations: Option<FilemapReservations>,
     tools: BTreeMap<String, Value>,
     owner_nodes: BTreeMap<String, String>,
     test_owners: BTreeMap<String, String>,
@@ -185,7 +186,7 @@ struct Snapshot {
         ),
     >,
     edges: BTreeSet<Edge>,
-    tree: BTreeMap<String, (String, String)>,
+    tree: InventoryTree,
     policy: Policy,
     plans: BTreeMap<String, route_wire::Plan>,
     execute: BTreeMap<String, String>,
@@ -193,7 +194,7 @@ struct Snapshot {
     startup: Option<consumption::StartupDeclarations>,
 }
 #[cfg(not(verus_keep_ghost))]
-use scheduling_git::{Reader, regular_blob_mode};
+use scheduling_git::{FilemapReservations, InventoryTree, Reader, regular_blob_mode};
 #[cfg(not(verus_keep_ghost))]
 fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
     v.get(k)
@@ -248,11 +249,7 @@ fn at(reader: &Reader, root: &Path, oid: &str, path: &str) -> Result<Vec<u8>, St
     reader.blob(root, oid, path)
 }
 #[cfg(not(verus_keep_ghost))]
-fn tree(
-    reader: &Reader,
-    root: &Path,
-    oid: &str,
-) -> Result<BTreeMap<String, (String, String)>, String> {
+fn tree(reader: &Reader, root: &Path, oid: &str) -> Result<InventoryTree, String> {
     reader
         .tree(root, oid)?
         .into_iter()
@@ -432,7 +429,7 @@ type TestBindings = BTreeMap<String, Vec<TestBinding>>;
 fn snapshot(
     reader: &Reader,
     root: &Path,
-    oid: &str,
+    (oid, tree): (&str, InventoryTree),
     mut p: Policy,
     endpoint: EndpointTools,
     query: &Query,
@@ -443,21 +440,14 @@ fn snapshot(
         registration,
         tools,
     } = endpoint;
-    #[derive(Deserialize)]
-    struct FilemapView {
-        filemap: Value,
-    }
-    let mut fm = scheduling_git::scoped_filemap(
+    let (mut fm, reservations) = scheduling_git::scoped_filemap(
         &p.filemap,
         registration.as_ref(),
         || reader.filemap_sources(root, oid, &p.filemap),
         |documents| {
-            let view: FilemapView = query.read(
-                program,
-                "filemap-view-v1",
-                &object!({"path":p.filemap,"documents":documents}),
-            )?;
-            Ok(view.filemap)
+            scheduling_git::project_filemap(&p.filemap, documents, &tree, |operation, input| {
+                query.read(program, operation, input)
+            })
         },
     )?;
     if fm.get("configuration_edges").is_some() {
@@ -686,7 +676,6 @@ fn snapshot(
             }
         }
     }
-    let tree = tree(reader, root, oid)?;
     let mut files = BTreeMap::new();
     for f in array(&fm, "files")? {
         let path = text(f, "path")?;
@@ -797,6 +786,7 @@ fn snapshot(
     let snapshot = Snapshot {
         registry: pr,
         filemap: fm,
+        reservations,
         tools,
         owner_nodes,
         test_owners,
@@ -1751,7 +1741,7 @@ fn inventory_profile(
             Some(snapshot(
                 reader,
                 root,
-                base,
+                (base, base_tree),
                 op,
                 base_tools,
                 &query,
@@ -1769,13 +1759,26 @@ fn inventory_profile(
     let new = snapshot(
         reader,
         root,
-        &req.candidate,
+        (&req.candidate, tree(reader, root, &req.candidate)?),
         p.clone(),
         candidate_tools,
         &query,
         program,
         false,
     )?;
+    if let Some(base_tree) = old
+        .as_ref()
+        .map(|snapshot| &snapshot.tree)
+        .or(unregistered_base.as_ref())
+    {
+        FilemapReservations::check_delta(
+            old.as_ref()
+                .and_then(|snapshot| snapshot.reservations.as_ref()),
+            new.reservations.as_ref(),
+            base_tree,
+            &new.tree,
+        )?;
+    }
     for endpoint in old.iter().chain(std::iter::once(&new)) {
         units::assignments(root, &query, &new.tools, endpoint)?;
     }
@@ -1844,7 +1847,10 @@ fn inventory_profile(
     let mut declarations = object!(new.tools.values().cloned().collect::<Vec<_>>());
     if registered_base.is_none() {
         if let Some(config_path) = &p.registration_config {
-            let identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
+            let mut identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
+            if let Some(reservations) = &new.reservations {
+                reservations.project_registration(&p.filemap, &mut identity);
+            }
             let values = identity.values;
             let cfg = &values[&identity.effective_path];
             if cfg["schema_version"] == 4 {
@@ -1885,10 +1891,18 @@ fn inventory_profile(
             }
         }
     }
-    if let (Some(config_path), Some(base)) = (&p.registration_config, registered_base) {
-        let previous = reader.registry_snapshot(root, base, config_path)?;
-        let a = previous.values;
-        let b_identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
+    if let (Some(config_path), Some((base, old))) =
+        (&p.registration_config, registered_base.zip(old.as_ref()))
+    {
+        let mut a_identity = reader.registry_snapshot(root, base, config_path)?;
+        let mut b_identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
+        if let Some(reservations) = &old.reservations {
+            reservations.project_registration(&old.policy.filemap, &mut a_identity);
+        }
+        if let Some(reservations) = &new.reservations {
+            reservations.project_registration(&p.filemap, &mut b_identity);
+        }
+        let a = a_identity.values;
         let b = b_identity.values;
         let b_config = b
             .get(&b_identity.effective_path)
