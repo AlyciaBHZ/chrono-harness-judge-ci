@@ -193,7 +193,7 @@ struct Snapshot {
     startup: Option<consumption::StartupDeclarations>,
 }
 #[cfg(not(verus_keep_ghost))]
-use scheduling_git::Reader;
+use scheduling_git::{Reader, regular_blob_mode};
 #[cfg(not(verus_keep_ghost))]
 fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
     v.get(k)
@@ -257,19 +257,12 @@ fn tree(
         .tree(root, oid)?
         .into_iter()
         .map(|(path, entry)| {
-            if entry.kind != "blob"
-                || !matches!(entry.mode.as_str(), "100644" | "100755" | "120000")
-            {
-                return Err(format!(
-                    "unsupported tree entry {path}: {} {} {}",
-                    entry.mode, entry.kind, entry.oid
-                ));
-            }
-            Ok((path, (entry.mode, entry.oid)))
+            let value = entry.into_inventory(&path)?;
+            Ok((path, value))
         })
         .collect()
 }
-/// Validate a declared alias against this commit's flat blob inventory.
+/// Validate a declared alias against this commit's flat tree inventory.
 #[cfg(not(verus_keep_ghost))]
 pub fn check_tree_alias(
     tree: &BTreeMap<String, (String, String)>,
@@ -289,7 +282,7 @@ pub fn check_tree_alias(
     let destination = destination.to_str().ok_or("symlink target UTF-8")?;
     if tree
         .get(destination)
-        .is_some_and(|(mode, _)| mode != "120000")
+        .is_some_and(|(mode, _)| regular_blob_mode(mode))
     {
         return Ok(());
     }
@@ -300,7 +293,7 @@ pub fn check_tree_alias(
     let mut children = tree
         .range(prefix.clone()..)
         .take_while(|(key, _)| key.starts_with(&prefix));
-    if children.clone().next().is_some() && children.all(|(_, (mode, _))| mode != "120000") {
+    if children.clone().next().is_some() && children.all(|(_, (mode, _))| regular_blob_mode(mode)) {
         return Ok(());
     }
     Err(format!(
@@ -741,12 +734,19 @@ fn snapshot(
                 check_tree_alias(&tree, path, target)?;
             }
             ("120000", _) => return Err(format!("undeclared symlink: {path}")),
-            (_, Some(_)) => return Err(format!("declared symlink is regular: {path}")),
+            (_, Some(_)) => {
+                return Err(format!(
+                    "declared symlink has incompatible mode {mode}: {path}"
+                ));
+            }
             _ => {}
         }
     }
     for required in p.required_inputs.iter().chain([&p.filemap, &p.projects]) {
-        if !tree.get(required).is_some_and(|(m, _)| m != "120000") {
+        if !tree
+            .get(required)
+            .is_some_and(|(mode, _)| regular_blob_mode(mode))
+        {
             return Err(format!("required regular input absent: {required}"));
         }
     }

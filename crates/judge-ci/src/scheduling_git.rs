@@ -343,6 +343,29 @@ pub(crate) struct Entry {
     pub oid: String,
 }
 
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn regular_blob_mode(mode: &str) -> bool {
+    matches!(mode, "100644" | "100755")
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl Entry {
+    pub(crate) fn into_inventory(self, path: &str) -> Result<(String, String), String> {
+        let supported = match (self.mode.as_str(), self.kind.as_str()) {
+            (mode, "blob") => regular_blob_mode(mode) || mode == "120000",
+            ("160000", "commit") => crate::full_oid(&self.oid).is_ok(),
+            _ => false,
+        };
+        if !supported {
+            return Err(format!(
+                "unsupported tree entry {path}: {} {} {}",
+                self.mode, self.kind, self.oid
+            ));
+        }
+        Ok((self.mode, self.oid))
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 use super::verified_text::equal_text;
 #[cfg(not(verus_keep_ghost))]
