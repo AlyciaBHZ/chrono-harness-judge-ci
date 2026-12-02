@@ -537,6 +537,9 @@ pub fn consumption_selects_exactly_the_requested_endpoint() {
         reveal_strlit("old");
         reveal_strlit("current");
         reveal_strlit("else");
+        assert("old"@.len() != "current"@.len());
+        assert("else"@.len() != "current"@.len());
+        assert("else"@.len() != "old"@.len());
     }
     let old = 1u8;
     let current = 2u8;
