@@ -152,6 +152,19 @@ pub struct Policy {
     pub operation_timeout_seconds: u64,
     pub operation_output_limit_bytes: usize,
 }
+#[cfg(not(verus_keep_ghost))]
+impl Policy {
+    pub fn in_artifact_directory(&self, path: &str) -> bool {
+        self.artifacts
+            .iter()
+            .any(|a| a.ends_with('/') && path.starts_with(a))
+    }
+
+    pub fn is_declared_artifact(&self, path: &str) -> bool {
+        self.in_artifact_directory(path) || self.artifacts.iter().any(|a| a == path)
+    }
+}
+
 #[derive(Debug)]
 #[cfg(not(verus_keep_ghost))]
 struct Snapshot {
@@ -299,12 +312,9 @@ fn policy(root: &Path, c: &CheckConfig) -> Result<Policy, String> {
         return Err("artifact declarations required".into());
     }
     for a in &p.artifacts {
-        if !a.ends_with('/') {
-            return Err("artifact must be a directory prefix ending /".into());
-        }
-        relative_path(a.trim_end_matches('/'))?;
+        relative_path(a.strip_suffix('/').unwrap_or(a))?;
     }
-    if !p.artifacts.iter().any(|a| c.report_path.starts_with(a)) {
+    if !p.in_artifact_directory(&c.report_path) {
         return Err("report must reside in declared artifact directory".into());
     }
     for v in &p.required_inputs {
@@ -658,7 +668,7 @@ fn snapshot(
         if !files.contains_key(path) {
             return Err(format!("unregistered tracked path at {oid}: {path}"));
         }
-        if p.artifacts.iter().any(|a| path.starts_with(a)) {
+        if p.is_declared_artifact(path) {
             return Err(format!("tracked path overlaps artifact exemption: {path}"));
         }
     }
@@ -790,7 +800,7 @@ fn clean(reader: &Reader, root: &Path, candidate: &str, p: &Policy) -> Result<()
         return Err("dirty tracked candidate inputs/index".into());
     }
     for path in checkout.untracked {
-        if !p.artifacts.iter().any(|a| path.starts_with(a)) {
+        if !p.is_declared_artifact(&path) {
             return Err(format!("untracked nonartifact input: {path}"));
         }
     }
