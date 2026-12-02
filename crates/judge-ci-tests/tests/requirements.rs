@@ -140,6 +140,101 @@ fn scheduling_reads_fixed_snapshots_and_preserves_the_first_git_error() {
 }
 
 #[cfg(not(verus_keep_ghost))]
+#[test]
+fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
+    use scheduling_git::{Snapshot, scoped_filemap};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let path = "custom/index.json";
+    let part = "custom/project.json";
+    let root = json!({"fragments":[part],"files":[]});
+    let row = json!({"path":"site/index.html"});
+    let projected = json!({"files":[row]});
+    let sources = BTreeMap::from([
+        (path.to_owned(), root.clone()),
+        (part.to_owned(), json!({"files":[row]})),
+    ]);
+
+    let snapshot: Snapshot = serde_json::from_value(json!({
+        "effective_path":"host.json", "values":{
+            "host.json":{"registries":{"filemap":path}},
+            (path):root, (part):sources[part]
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        scoped_filemap(
+            path,
+            Some(&snapshot),
+            || panic!("reread cached root"),
+            || panic!("reread cached fragment"),
+            |documents| {
+                assert_eq!(documents, &snapshot.values);
+                Ok(projected.clone())
+            }
+        )
+        .unwrap(),
+        projected
+    );
+
+    let custom = "site/filemap.json";
+    let direct = BTreeMap::from([
+        (custom.to_owned(), root.clone()),
+        (part.to_owned(), sources[part].clone()),
+    ]);
+    assert_eq!(
+        scoped_filemap(
+            custom,
+            Some(&snapshot),
+            || Ok(root.clone()),
+            || Ok(direct.clone()),
+            |documents| {
+                assert_eq!(documents, &direct);
+                Ok(projected.clone())
+            }
+        )
+        .unwrap(),
+        projected
+    );
+
+    let single = json!({"files":[{"path":"base-only"}]});
+    assert_eq!(
+        scoped_filemap(
+            path,
+            None,
+            || Ok(single.clone()),
+            || panic!("old runner has no filemap-at operation"),
+            |_| panic!("single file must not request projection")
+        )
+        .unwrap(),
+        single
+    );
+    assert_eq!(
+        scoped_filemap(
+            path,
+            None,
+            || Ok(root.clone()),
+            || Err("missing fixed-commit fragment".into()),
+            |_| panic!("incomplete sources must not be projected")
+        )
+        .unwrap_err(),
+        "missing fixed-commit fragment"
+    );
+    assert_eq!(
+        scoped_filemap(
+            path,
+            None,
+            || Ok(root),
+            || Ok(sources),
+            |_| Err("duplicate registration".into())
+        )
+        .unwrap_err(),
+        "duplicate registration"
+    );
+}
+
+#[cfg(not(verus_keep_ghost))]
 use chrono_judge_ci::originals;
 #[cfg(not(verus_keep_ghost))]
 #[path = "../../judge-ci/src/runtime_session/originals.rs"]
@@ -213,6 +308,21 @@ fn collector_sends_raw_original_only_after_size_admission() {
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
+pub fn fragmented_filemap_preserves_the_projection_and_inline_value() {
+    use super::policy::git_terminal::effective_filemap;
+    use crate::expect;
+    let refuse = || -> (value: Result<u64, String>)
+        ensures match value { Err(e) => e@ == "missing fragment"@, Ok(_) => false }
+    { Err("missing fragment".to_string()) };
+    expect(matches!(effective_filemap(12u64, false, refuse), Ok(12u64)));
+    match effective_filemap(12u64, true, refuse) {
+        Err(e) => expect(super::policy::verified_text::equal_text(e.as_str(), "missing fragment")),
+        Ok(_) => expect(false),
+    }
+    let project = || -> (value: Result<u64, String>) ensures value == Ok::<u64,String>(23) { Ok(23) };
+    expect(matches!(effective_filemap(12u64, true, project), Ok(23u64)));
+}
+
 pub fn original_frames_accept_one_complete_line(bytes: &[u8])
 {
     let complete = super::policy::session_frame::complete_line(bytes);

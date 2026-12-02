@@ -619,8 +619,7 @@ pub fn check_scoped<'a>(
     source: &impl ScopedDocuments,
     base: Option<&str>,
     candidate: &str,
-    filemap: &str,
-    startup: impl Fn(&str) -> Option<&'a StartupDeclarations>,
+    declarations: impl Fn(&str) -> Option<(&'a Value, Option<&'a StartupDeclarations>)>,
     config: Option<&str>,
     profile: &str,
     changed: &BTreeSet<String>,
@@ -648,10 +647,12 @@ pub fn check_scoped<'a>(
         {
             return Err("E_CONSUMPTION_SCHEMA: scoped v3 profile required".into());
         }
+        let (filemap, startup) =
+            declarations(oid).ok_or_else(|| format!("missing scoped declarations at {oid}"))?;
         let mut s = Endpoint {
             adoption: check["policy"].get("causal_consumption").cloned(),
-            filemap: read(filemap)?,
-            startup: startup(oid).cloned(),
+            filemap: filemap.clone(),
+            startup: startup.cloned(),
             config: Value::Null,
             config_paths: BTreeSet::new(),
             documents: BTreeMap::new(),

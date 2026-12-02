@@ -458,14 +458,26 @@ fn scoped_adapter_reads_only_the_requested_endpoints_and_preserves_failures() {
     let mut candidate = base.clone();
     candidate.get_mut(CORE).unwrap()["install"][0]["source"] = json!("wrong/producer");
     let startup = serde_json::from_value(base["startup_execution"].clone()).unwrap();
+    let effective = candidate[FM].clone();
+    candidate.insert(
+        FM.to_owned(),
+        json!({"fragments":["project.json"],"files":[]}),
+    );
+    candidate.insert(
+        "project.json".to_owned(),
+        json!({"files":effective["files"]}),
+    );
     let docs = Documents { base, candidate };
     let check = |oid: &str, changed: &BTreeSet<String>| {
         consumption::check_scoped(
             &docs,
             Some("base"),
             oid,
-            FM,
-            |_| Some(&startup),
+            |commit| match commit {
+                "base" => Some((&docs.base[FM], Some(&startup))),
+                "candidate" => Some((&effective, Some(&startup))),
+                _ => None,
+            },
             Some(POLICY),
             CHECK,
             changed,

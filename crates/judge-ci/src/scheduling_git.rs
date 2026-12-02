@@ -21,6 +21,38 @@ pub(crate) struct Snapshot {
     pub(crate) originals: BTreeMap<String, String>,
 }
 
+/// Reuse a registration snapshot only for its selected FILEMAP. A directly
+/// configured root can also opt into fragments without a registration config.
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn scoped_filemap(
+    path: &str,
+    registration: Option<&Snapshot>,
+    read_root: impl FnOnce() -> Result<Value, String>,
+    read_sources: impl FnOnce() -> Result<BTreeMap<String, Value>, String>,
+    project: impl FnOnce(&BTreeMap<String, Value>) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let cached = registration.filter(|snapshot| {
+        snapshot
+            .values
+            .get(&snapshot.effective_path)
+            .and_then(|config| config["registries"]["filemap"].as_str())
+            == Some(path)
+    });
+    let root = match cached {
+        Some(snapshot) => snapshot
+            .values
+            .get(path)
+            .ok_or_else(|| format!("missing registered FILEMAP {path}"))?
+            .clone(),
+        None => read_root()?,
+    };
+    let fragmented = root.get("fragments").is_some();
+    effective_filemap(root, fragmented, || match cached {
+        Some(snapshot) => project(&snapshot.values),
+        None => project(&read_sources()?),
+    })
+}
+
 #[cfg(not(verus_keep_ghost))]
 pub(crate) struct Inputs {
     pub(crate) previous: Snapshot,
@@ -255,6 +287,22 @@ impl Reader {
             json!({"op":"registry-at","endpoint":self.endpoint(oid)?,"config":config}),
         )
     }
+    pub fn filemap_sources(
+        &self,
+        root: &Path,
+        oid: &str,
+        path: &str,
+    ) -> Result<BTreeMap<String, Value>, String> {
+        #[derive(Deserialize)]
+        struct Documents {
+            values: BTreeMap<String, Value>,
+        }
+        let reply: Documents = self.call(
+            root,
+            json!({"op":"filemap-at","endpoint":self.endpoint(oid)?,"path":path}),
+        )?;
+        Ok(reply.values)
+    }
     pub fn blob(&self, root: &Path, oid: &str, path: &str) -> Result<Vec<u8>, String> {
         self.endpoint(oid)?;
         self.call(root, json!({"op":"blob-bytes","commit":oid,"path":path}))
@@ -308,6 +356,16 @@ pub(crate) struct Entry {
 
 use vstd::prelude::*;
 verus! {
+/// A direct root needs no projection. A fragmented root must propagate the
+/// registration owner's exact result, including a rejected or missing source.
+pub fn effective_filemap<T, F: FnOnce() -> Result<T, String>>(
+    root: T, fragmented: bool, project: F,
+) -> (view: Result<T, String>)
+    requires fragmented ==> project.requires(()),
+    ensures if fragmented { project.ensures((), view) } else { view == Ok::<T, String>(root) },
+{
+    if fragmented { project() } else { Ok(root) }
+}
 pub fn terminal_error(trailing: bool, bound: bool, null_facts: bool) -> (error: Option<&'static str>)
     ensures error == if trailing { Some("E_PROTOCOL: trailing Git facts response") }
         else if bound == null_facts { Some("E_GIT_FACTS: session returned a different binding") }

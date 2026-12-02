@@ -446,11 +446,28 @@ fn snapshot(
     program: &str,
     adoption: bool,
 ) -> Result<Snapshot, String> {
-    let mut fm = json(&at(reader, root, oid, &p.filemap)?)?;
     let EndpointTools {
         registration,
         tools,
     } = endpoint;
+    #[derive(Deserialize)]
+    struct FilemapView {
+        filemap: Value,
+    }
+    let mut fm = scheduling_git::scoped_filemap(
+        &p.filemap,
+        registration.as_ref(),
+        || json(&at(reader, root, oid, &p.filemap)?),
+        || reader.filemap_sources(root, oid, &p.filemap),
+        |documents| {
+            let view: FilemapView = query.read(
+                program,
+                "filemap-view-v1",
+                &object!({"path":p.filemap,"documents":documents}),
+            )?;
+            Ok(view.filemap)
+        },
+    )?;
     if fm.get("configuration_edges").is_some() {
         let effective_config = registration.as_ref().map(|s| s.effective_path.as_str());
         let extra: Vec<Value> = query.read(
@@ -1786,13 +1803,13 @@ fn inventory_profile(
         &(&*reader, root.as_path()),
         registered_base,
         &req.candidate,
-        &p.filemap,
         |oid| {
-            if oid == req.candidate {
-                new.startup.as_ref()
+            let endpoint = if oid == req.candidate {
+                &new
             } else {
-                old.as_ref()?.startup.as_ref()
-            }
+                old.as_ref()?
+            };
+            Some((&endpoint.filemap, endpoint.startup.as_ref()))
         },
         p.registration_config.as_deref(),
         &req.config_path,

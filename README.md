@@ -20,6 +20,12 @@
 
 其中 `report` 包含原发布路径 `path` 和 `sha256`。`transport` 的 `source_directory` 标识上传目录，`directory` 标识本次下载目录。原件读取沿用宿主的报告限制、摘要和准备记录校验。常规判官仍直接从 stdin 接收判定请求。
 
+### FILEMAP fragments / FILEMAP 分片
+
+Scoped CI applies the file registrations from the root and its declared fragments at each commit. File validation, test selection and startup consumption share this view. With `policy.registration_config`, CI reuses the registered snapshot when its FILEMAP path matches `policy.filemap`. For a custom root, the installed runner provides `git-facts-v1` operation `filemap-at`. Fragmented hosts need the registration judge’s `filemap-view-v1` command. A single-file host can use its current tool versions.
+
+scoped CI 按基线和候选各自的提交读取根 FILEMAP 与显式声明的分片。文件校验、选测及启动消费共享该提交的完整登记。当 `policy.registration_config` 中的 FILEMAP 与 `policy.filemap` 路径相同时，CI 复用该提交的登记快照。自定义根路径由 runner 的 `git-facts-v1` 操作 `filemap-at` 读取。使用分片的宿主需安装支持 `filemap-view-v1` 的 registration 判官。单表宿主可继续使用现有工具版本。
+
 scoped CI 遇到 schema 2 的项目登记时，通过 `chrono-judge-projects check-pairs-v1` 核对变更涉及的项目或脚本。宿主在工具登记中声明 `chrono-judge-projects` 时按其 `program` 启动，否则从 PATH 解析。调用使用当前配置登记的时间和输出上限。宿主从本仓 mise 配置所列的固定发行安装项目判官。
 
 scoped 调度使用本仓 mise 配置中的独立 FILEMAP 发行。宿主可在工具登记的 `chrono-judge-filemap.program` 指定安装位置，默认从 PATH 选择。完整调度和收集从 PATH 调用 FILEMAP 和 routes，FILEMAP 通过 mixed 分类变更。调度沿用已登记的 Git 环境。收集使用原请求和登记的历史转换原件。响应中的 `git_facts` 与 `filemap_git_facts` 分别记录 CI 和 FILEMAP 实际发生的 Git 调用。
