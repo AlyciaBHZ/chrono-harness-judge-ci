@@ -343,6 +343,10 @@ pub(crate) struct Entry {
     pub oid: String,
 }
 
+#[cfg(verus_keep_ghost)]
+use super::verified_text::equal_text;
+#[cfg(not(verus_keep_ghost))]
+use crate::verified_collection::verified_text::equal_text;
 use vstd::prelude::*;
 verus! {
 /// Cached documents are valid only for the exact registered root.
@@ -350,7 +354,7 @@ pub fn registered_filemap_matches(configured: Option<&str>, path: &str) -> (matc
     ensures matches == match configured { Some(root) => root@ == path@, None => false },
 {
     match configured {
-        Some(root) => <&str as vstd::contrib::exec_spec::ExecSpecEq>::exec_eq(root, path),
+        Some(root) => equal_text(root, path),
         None => false,
     }
 }
