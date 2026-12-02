@@ -164,8 +164,8 @@ pub mod request_wire;
 #[cfg(not(verus_keep_ghost))]
 pub mod request_wire {
     pub use crate::wire::{
-        Scope, adopted_base_matches, initial_parent_allowed, request_header, scope_matches,
-        scoped_base,
+        Scope, adopted_base_matches, first_registration, initial_parent_allowed, request_header,
+        scope_matches, scoped_base,
     };
 }
 #[cfg(verus_keep_ghost)]

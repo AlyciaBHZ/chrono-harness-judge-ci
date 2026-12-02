@@ -114,6 +114,17 @@ pub fn adopted_base_matches(declared: Option<&str>, observed: &str) -> (matches:
     }
 }
 
+/// Only the admitted endpoint with no historical declarations starts a new inventory.
+pub fn first_registration(has_profile: bool, any_registry: bool, declared: Option<&str>, base: &str)
+    -> (first: bool)
+    ensures first == (!has_profile && !any_registry && match declared {
+        Some(exact) => exact@ == base@,
+        None => false,
+    }),
+{
+    !has_profile && !any_registry && adopted_base_matches(declared, base)
+}
+
 pub fn request_header(scope: &Option<Scope>, protocol: &str, id: &str) -> (valid: bool)
     ensures valid == (id@ != ""@ && protocol@ == if scope.is_some() { "chrono-ci-judge/v2"@ } else { "chrono-ci-judge/v1"@ }),
 {
