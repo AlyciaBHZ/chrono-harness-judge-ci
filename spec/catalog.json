@@ -19,6 +19,8 @@
       "acceptance": [
         "chrono-ci-check/v2 缺少有效的 .chrono-harness 配置路径时，在获取对象前报错。",
         "两端各自在同一提交解析根 FILEMAP 及同目录受 Git 跟踪的 filemap.*.json。文件检查、选测及启动消费使用该端点的完整登记，自定义 FILEMAP 路径也适用。",
+        "根 FILEMAP 声明 reserved_files 时，CI 用各端点固定 Git 路径和模式请求登记判官的 filemap-tree-view-v1，并将返回的具体文件行用于清单、选测和路由。",
+        "变更新增、修改或移除预留文件时，声明必须与固定基线一致。维护变更可以先登记尚无匹配文件的预留声明。",
         "两端的固定父树中，160000 commit 与完整 OID 组成一条须在 FILEMAP 登记的路径。常规输入和链接目标仍要求普通 blob，或在链接指向目录时要求其内容均为普通 blob。",
         "按 FILEMAP 选中的操作顺序调用 routes 和 projects。显式预期版本不匹配时拒绝，允许空版本预期的 schema 仍保留实际执行物和原结果。"
       ],

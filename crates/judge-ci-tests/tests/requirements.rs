@@ -210,7 +210,9 @@ fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
             path,
             None,
             || Err("missing fixed-commit source".into()),
-            |_| panic!("incomplete sources must not be projected")
+            |_| -> Result<serde_json::Value, String> {
+                panic!("incomplete sources must not be projected")
+            }
         )
         .unwrap_err(),
         "missing fixed-commit source"
@@ -220,11 +222,148 @@ fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
             path,
             None,
             || Ok(single),
-            |_| Err("duplicate registration".into())
+            |_| Err::<serde_json::Value, _>("duplicate registration".into())
         )
         .unwrap_err(),
         "duplicate registration"
     );
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn scoped_filemap_uses_the_existing_operation_without_root_reservations() {
+    use scheduling_git::project_filemap;
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let path = "host/FILEMAP.json";
+    let filemap = json!({"schema_version":2,"files":[]});
+    let documents = BTreeMap::from([(path.to_owned(), filemap.clone())]);
+    let tree = BTreeMap::from([("docs/readme".into(), ("100644".into(), "blob".into()))]);
+    let (view, reservations) = project_filemap(path, &documents, &tree, |op, input| {
+        assert_eq!(op, "filemap-view-v1");
+        assert_eq!(input, &json!({"path":path,"documents":documents}));
+        Ok(serde_json::from_value(json!({"filemap":filemap})).unwrap())
+    })
+    .unwrap();
+    assert_eq!(view, filemap);
+    assert!(reservations.is_none());
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn scoped_reservation_views_bind_fixed_modes_and_protect_proof_deltas() {
+    use scheduling_git::{FilemapReservations, InventoryTree, Snapshot, project_filemap};
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+
+    let path = "host/FILEMAP.json";
+    let shard = "host/filemap.docs.json";
+    let proof = "pilot/Modules/Inner/Solution.lean";
+    let empty = BTreeMap::from([
+        ("docs/link".into(), ("120000".into(), "link".into())),
+        (
+            "vendor/subproject".into(),
+            ("160000".into(), "commit".into()),
+        ),
+    ]);
+    let mut populated = empty.clone();
+    populated.insert(proof.into(), ("100755".into(), "proof".into()));
+    let literal = json!({"path":path});
+    let docs = json!({"path":"docs/guide.md"});
+    let generated = json!({"path":proof,"owner":"pilot","surface":"product","cost":"small",
+        "edges":[{"kind":"test-execution","to":"test:proof"}]});
+    let declaration = json!({"selector":{"directory":"pilot/Modules","suffix":".lean"},
+        "owner":"pilot","surface":"product","cost":"small","edges":generated["edges"]});
+    let project = |tree: &InventoryTree, declaration: &Value, materialized: bool| {
+        let mut registration: Snapshot = serde_json::from_value(json!({
+            "effective_path":"host/config.json","values":{
+                "host/config.json":{"registries":{"filemap":path}},
+                (path):{"schema_version":2,"files":[literal],"reserved_files":[declaration]},
+                (shard):{"files":[docs]}
+            }
+        }))
+        .unwrap();
+        let mut files = vec![literal.clone(), docs.clone()];
+        let mut origins = json!({
+            (path):{"path":path,"pointer":"/files/0"},
+            "docs/guide.md":{"path":shard,"pointer":"/files/0"}
+        });
+        if materialized {
+            files.push(generated.clone());
+            origins[proof] = json!({"path":path,"pointer":"/reserved_files/0"});
+        }
+        let (map, reservations) = project_filemap(path, &registration.values, tree, |op, input| {
+            assert_eq!(op, "filemap-tree-view-v1");
+            assert_eq!(input["path"], path);
+            assert_eq!(input["documents"], json!(registration.values));
+            let mut modes = json!({"docs/link":"120000","vendor/subproject":"160000"});
+            if materialized {
+                modes[proof] = json!(tree[proof].0);
+            }
+            assert_eq!(input["tree"], modes);
+            Ok(serde_json::from_value(
+                json!({"filemap":{"schema_version":2,"files":files},"file_origins":origins}),
+            )
+            .unwrap())
+        })
+        .unwrap();
+        assert_eq!(map["files"], json!(files));
+        let reservations = reservations.unwrap();
+        reservations.project_registration(path, &mut registration);
+        let root_files = if materialized {
+            json!([literal, generated])
+        } else {
+            json!([literal])
+        };
+        assert_eq!(
+            registration.values[path],
+            json!({"schema_version":2,"files":root_files})
+        );
+        assert_eq!(registration.values[shard], json!({"files":[docs]}));
+        reservations
+    };
+    let before = project(&empty, &declaration, false);
+    let after = project(&populated, &declaration, true);
+    let check = FilemapReservations::check_delta;
+    check(None, Some(&before), &empty, &empty).unwrap();
+    check(Some(&before), Some(&after), &empty, &populated).unwrap();
+    check(Some(&after), Some(&before), &populated, &empty).unwrap();
+    for res in [
+        check(None, Some(&after), &empty, &populated),
+        check(Some(&after), None, &populated, &empty),
+    ] {
+        assert!(res.unwrap_err().contains(proof));
+    }
+    let mut edited = populated.clone();
+    edited.get_mut(proof).unwrap().0 = "100644".into();
+    let mut changed_declaration = declaration.clone();
+    changed_declaration["cost"] = json!("other");
+    let edited_view = project(&edited, &changed_declaration, true);
+    assert!(check(Some(&after), Some(&edited_view), &populated, &edited).is_err());
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn scoped_reservation_projection_propagates_the_registration_rejection() {
+    use scheduling_git::project_filemap;
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let path = "FILEMAP.json";
+    let documents = BTreeMap::from([(path.to_owned(), json!({"reserved_files":[]}))]);
+    for modes in ["120000", "160000"] {
+        let tree = BTreeMap::from([("Solution.lean".into(), (modes.into(), "oid".into()))]);
+        let result = project_filemap(path, &documents, &tree, |op, input| {
+            assert_eq!(op, "filemap-tree-view-v1");
+            assert_eq!(input["tree"]["Solution.lean"], modes);
+            Err("registration rejected a reserved nonregular entry".into())
+        });
+        assert_eq!(
+            result.unwrap_err(),
+            "registration rejected a reserved nonregular entry"
+        );
+    }
 }
 
 #[cfg(not(verus_keep_ghost))]
