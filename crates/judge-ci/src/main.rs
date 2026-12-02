@@ -32,9 +32,19 @@ pub fn write_diagnostic(output: &mut impl Write, code: &str, message: &str) -> b
 fn run() -> u8 {
     if std::env::args_os().skip(1).eq(["--version"]) {
         return finish(
-            writeln!(std::io::stdout().lock(), "chrono-judge-ci {}", env!("CARGO_PKG_VERSION"))
-                .map(|_| 0),
-            |error| write_diagnostic(&mut std::io::stderr().lock(), "E_OUTPUT", &error.to_string()),
+            writeln!(
+                std::io::stdout().lock(),
+                "chrono-judge-ci {}",
+                env!("CARGO_PKG_VERSION")
+            )
+            .map(|_| 0),
+            |error| {
+                write_diagnostic(
+                    &mut std::io::stderr().lock(),
+                    "E_OUTPUT",
+                    &error.to_string(),
+                )
+            },
         );
     }
     let mut bytes = Vec::new();
