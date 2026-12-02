@@ -5,6 +5,9 @@
 mod policy;
 #[cfg(not(verus_keep_ghost))]
 use chrono_judge_ci::verified_consumption as policy;
+#[cfg(verus_keep_ghost)]
+#[path = "consumption.rs"]
+mod consumption_tests;
 use vstd::prelude::*;
 
 // Cargo builds this same release obligation as an executable for the publishing workflow.

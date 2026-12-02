@@ -1804,11 +1804,12 @@ fn inventory_profile(
         registered_base,
         &req.candidate,
         |oid| {
-            let endpoint = if oid == req.candidate {
-                &new
-            } else {
-                old.as_ref()?
-            };
+            let endpoint = consumption::scoped_declarations(
+                oid,
+                &req.candidate,
+                &new,
+                registered_base.zip(old.as_ref()),
+            )?;
             Some((&endpoint.filemap, endpoint.startup.as_ref()))
         },
         p.registration_config.as_deref(),

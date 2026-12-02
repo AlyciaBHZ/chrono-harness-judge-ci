@@ -702,6 +702,23 @@ use crate::verified_collection::verified_text::equal_text;
 use vstd::prelude::*;
 verus! {
 
+/// Return the already admitted declarations for this exact commit.
+pub fn scoped_declarations<'a, T>(
+    oid: &str, candidate_oid: &str, candidate: &'a T, base: Option<(&str, &'a T)>,
+) -> (declarations: Option<&'a T>)
+    ensures declarations == if oid@ == candidate_oid@ { Some(candidate) }
+        else { match base {
+            Some((base_oid, value)) if oid@ == base_oid@ => Some(value),
+            _ => None,
+        } },
+{
+    if equal_text(oid, candidate_oid) { return Some(candidate); }
+    match base {
+        Some((base_oid, value)) if equal_text(oid, base_oid) => Some(value),
+        _ => None,
+    }
+}
+
 #[verifier::inline]
 pub open spec fn preparation(
     command: Seq<&str>, program: Seq<char>, script: Seq<char>, config: Seq<char>,
