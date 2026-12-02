@@ -1,7 +1,7 @@
 #[cfg(not(verus_keep_ghost))]
-use chrono_judge_ci::{codec, verified_collection};
-#[cfg(not(verus_keep_ghost))]
 use chrono_judge_ci::requirements::query;
+#[cfg(not(verus_keep_ghost))]
+use chrono_judge_ci::{codec, verified_collection};
 #[cfg(not(verus_keep_ghost))]
 use std::path::Path;
 
