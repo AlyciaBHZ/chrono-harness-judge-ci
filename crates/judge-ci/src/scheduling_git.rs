@@ -21,6 +21,27 @@ pub(crate) struct Snapshot {
     pub(crate) originals: BTreeMap<String, String>,
 }
 
+/// Use the fixed registry snapshot for its configured FILEMAP; for a custom
+/// root, request the sibling documents from the same runner endpoint.
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn scoped_filemap(
+    path: &str,
+    registration: Option<&Snapshot>,
+    read_sources: impl FnOnce() -> Result<BTreeMap<String, Value>, String>,
+    project: impl FnOnce(&BTreeMap<String, Value>) -> Result<Value, String>,
+) -> Result<Value, String> {
+    if let Some(snapshot) = registration {
+        let configured = snapshot
+            .values
+            .get(&snapshot.effective_path)
+            .and_then(|config| config["registries"]["filemap"].as_str());
+        if registered_filemap_matches(configured, path) {
+            return project(&snapshot.values);
+        }
+    }
+    project(&read_sources()?)
+}
+
 #[cfg(not(verus_keep_ghost))]
 pub(crate) struct Inputs {
     pub(crate) previous: Snapshot,
@@ -255,6 +276,22 @@ impl Reader {
             json!({"op":"registry-at","endpoint":self.endpoint(oid)?,"config":config}),
         )
     }
+    pub fn filemap_sources(
+        &self,
+        root: &Path,
+        oid: &str,
+        path: &str,
+    ) -> Result<BTreeMap<String, Value>, String> {
+        #[derive(Deserialize)]
+        struct Documents {
+            values: BTreeMap<String, Value>,
+        }
+        let reply: Documents = self.call(
+            root,
+            json!({"op":"filemap-at","endpoint":self.endpoint(oid)?,"path":path}),
+        )?;
+        Ok(reply.values)
+    }
     pub fn blob(&self, root: &Path, oid: &str, path: &str) -> Result<Vec<u8>, String> {
         self.endpoint(oid)?;
         self.call(root, json!({"op":"blob-bytes","commit":oid,"path":path}))
@@ -306,8 +343,21 @@ pub(crate) struct Entry {
     pub oid: String,
 }
 
+#[cfg(verus_keep_ghost)]
+use super::verified_text::equal_text;
+#[cfg(not(verus_keep_ghost))]
+use crate::verified_collection::verified_text::equal_text;
 use vstd::prelude::*;
 verus! {
+/// Cached documents are valid only for the exact registered root.
+pub fn registered_filemap_matches(configured: Option<&str>, path: &str) -> (matches: bool)
+    ensures matches == match configured { Some(root) => root@ == path@, None => false },
+{
+    match configured {
+        Some(root) => equal_text(root, path),
+        None => false,
+    }
+}
 pub fn terminal_error(trailing: bool, bound: bool, null_facts: bool) -> (error: Option<&'static str>)
     ensures error == if trailing { Some("E_PROTOCOL: trailing Git facts response") }
         else if bound == null_facts { Some("E_GIT_FACTS: session returned a different binding") }

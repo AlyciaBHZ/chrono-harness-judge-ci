@@ -1,7 +1,7 @@
 #[cfg(not(verus_keep_ghost))]
-use chrono_judge_ci::codec;
-#[cfg(not(verus_keep_ghost))]
 use chrono_judge_ci::requirements::query;
+#[cfg(not(verus_keep_ghost))]
+use chrono_judge_ci::{codec, verified_collection};
 #[cfg(not(verus_keep_ghost))]
 use std::path::Path;
 
@@ -140,6 +140,94 @@ fn scheduling_reads_fixed_snapshots_and_preserves_the_first_git_error() {
 }
 
 #[cfg(not(verus_keep_ghost))]
+#[test]
+fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
+    use scheduling_git::{Snapshot, scoped_filemap};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let path = "custom/index.json";
+    let part = "custom/filemap.project.json";
+    let root = json!({"files":[]});
+    let row = json!({"path":"site/index.html"});
+    let projected = json!({"files":[row]});
+    let snapshot: Snapshot = serde_json::from_value(json!({
+        "effective_path":"host.json","values":{
+            "host.json":{"registries":{"filemap":path}},
+            (path):root, (part):{"files":[row]}
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        scoped_filemap(
+            path,
+            Some(&snapshot),
+            || panic!("reread cached sources"),
+            |documents| {
+                assert_eq!(documents, &snapshot.values);
+                Ok(projected.clone())
+            }
+        )
+        .unwrap(),
+        projected
+    );
+
+    let custom = "site/FILEMAP.json";
+    let direct = BTreeMap::from([
+        (custom.to_owned(), root.clone()),
+        ("site/filemap.extra.json".to_owned(), json!({"files":[row]})),
+    ]);
+    assert_eq!(
+        scoped_filemap(
+            custom,
+            Some(&snapshot),
+            || Ok(direct.clone()),
+            |documents| {
+                assert_eq!(documents, &direct);
+                Ok(projected.clone())
+            }
+        )
+        .unwrap(),
+        projected
+    );
+
+    let single = BTreeMap::from([(path.to_owned(), root.clone())]);
+    assert_eq!(
+        scoped_filemap(
+            path,
+            None,
+            || Ok(single.clone()),
+            |documents| {
+                assert_eq!(documents, &single);
+                Ok(documents[path].clone())
+            }
+        )
+        .unwrap(),
+        root
+    );
+    assert_eq!(
+        scoped_filemap(
+            path,
+            None,
+            || Err("missing fixed-commit source".into()),
+            |_| panic!("incomplete sources must not be projected")
+        )
+        .unwrap_err(),
+        "missing fixed-commit source"
+    );
+    assert_eq!(
+        scoped_filemap(
+            path,
+            None,
+            || Ok(single),
+            |_| Err("duplicate registration".into())
+        )
+        .unwrap_err(),
+        "duplicate registration"
+    );
+}
+
+#[cfg(not(verus_keep_ghost))]
 use chrono_judge_ci::originals;
 #[cfg(not(verus_keep_ghost))]
 #[path = "../../judge-ci/src/runtime_session/originals.rs"]
@@ -213,6 +301,19 @@ fn collector_sends_raw_original_only_after_size_admission() {
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
+pub fn registry_reuse_requires_the_selected_root() {
+    use super::policy::git_terminal::registered_filemap_matches;
+    use crate::expect;
+    proof {
+        reveal_strlit("site/FILEMAP.json");
+        reveal_strlit("custom/project.json");
+        assert("site/FILEMAP.json"@.len() != "custom/project.json"@.len());
+    }
+    expect(registered_filemap_matches(Some("site/FILEMAP.json"), "site/FILEMAP.json"));
+    expect(!registered_filemap_matches(Some("site/FILEMAP.json"), "custom/project.json"));
+    expect(!registered_filemap_matches(None, "site/FILEMAP.json"));
+}
+
 pub fn original_frames_accept_one_complete_line(bytes: &[u8])
 {
     let complete = super::policy::session_frame::complete_line(bytes);

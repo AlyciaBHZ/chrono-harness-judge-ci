@@ -1,16 +1,29 @@
+#![allow(unexpected_cfgs)]
+#[cfg(not(verus_keep_ghost))]
 use chrono_judge_ci::consumption::{self, Endpoint};
+#[cfg(not(verus_keep_ghost))]
 use serde_json::{Value, json};
+#[cfg(not(verus_keep_ghost))]
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(not(verus_keep_ghost))]
 const UNITS: &str = ".chrono-harness/ci/units.json";
+#[cfg(not(verus_keep_ghost))]
 const STARTUP: &str = ".chrono-harness/ci/bootstrap-shared.json";
+#[cfg(not(verus_keep_ghost))]
 const CORE: &str = ".chrono-harness/ci/bootstrap-core.json";
+#[cfg(not(verus_keep_ghost))]
 const PREPARATION: &str = ".chrono-harness/ci/bootstrap-unit.json";
+#[cfg(not(verus_keep_ghost))]
 const CACHE: &str = ".chrono-harness/ci/bootstrap-cache.json";
+#[cfg(not(verus_keep_ghost))]
 const CHECK: &str = ".chrono-harness/ci/check.json";
+#[cfg(not(verus_keep_ghost))]
 const FM: &str = ".chrono-harness/FILEMAP.json";
+#[cfg(not(verus_keep_ghost))]
 const POLICY: &str = ".chrono-harness/git/macos-27.json";
 
+#[cfg(not(verus_keep_ghost))]
 fn host() -> Endpoint {
     let inputs: BTreeMap<String, Value> =
         serde_json::from_str(include_str!("fixtures/startup.json")).unwrap();
@@ -28,9 +41,11 @@ fn host() -> Endpoint {
         unavailable: BTreeMap::new(),
     }
 }
+#[cfg(not(verus_keep_ghost))]
 fn paths(paths: &[&str]) -> BTreeSet<String> {
     paths.iter().map(|s| s.to_string()).collect()
 }
+#[cfg(not(verus_keep_ghost))]
 fn method<'a>(s: &'a mut Endpoint, op: &str) -> &'a mut consumption::StartupMethod {
     &mut s
         .startup
@@ -42,12 +57,14 @@ fn method<'a>(s: &'a mut Endpoint, op: &str) -> &'a mut consumption::StartupMeth
         .get_mut(op)
         .unwrap()[0]
 }
+#[cfg(not(verus_keep_ghost))]
 fn retire_method(s: &mut Endpoint, op: &str, new_id: &str) {
     let methods = s.startup.as_mut().unwrap().methods.as_mut().unwrap();
     let previous = methods.remove(op).unwrap();
     assert!(methods.insert(new_id.to_owned(), previous).is_none());
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn registered_startup_chain_requires_declared_mock_evidence() {
     let s = host();
@@ -88,6 +105,7 @@ fn registered_startup_chain_requires_declared_mock_evidence() {
     );
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn startup_commands_preserve_registered_arguments() {
     let old = host();
@@ -109,6 +127,7 @@ fn startup_commands_preserve_registered_arguments() {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn startup_data_requires_installed_output_and_selected_producer_and_consumer() {
     for defect in [
@@ -162,6 +181,7 @@ fn startup_data_requires_installed_output_and_selected_producer_and_consumer() {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn affected_chain_rejects_missing_dangling_and_misbound_truths() {
     for defect in [
@@ -268,6 +288,7 @@ fn affected_chain_rejects_missing_dangling_and_misbound_truths() {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn preparation_requires_registered_invocation_and_early_verification() {
     for defect in [
@@ -320,6 +341,7 @@ fn preparation_requires_registered_invocation_and_early_verification() {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn both_endpoints_select_removed_inputs_and_old_owners_without_global_rejudgment() {
     let mut old = host();
@@ -378,6 +400,7 @@ fn both_endpoints_select_removed_inputs_and_old_owners_without_global_rejudgment
     );
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn retired_contract_and_unknown_versions_fail_while_legacy_consumers_keep_meaning() {
     let old = host();
@@ -428,6 +451,7 @@ fn retired_contract_and_unknown_versions_fail_while_legacy_consumers_keep_meanin
     consumption::validate_delta(Some(&old), &new, &paths(&[UNITS]), &BTreeSet::new()).unwrap();
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn scoped_adapter_reads_only_the_requested_endpoints_and_preserves_failures() {
     struct Documents {
@@ -458,14 +482,23 @@ fn scoped_adapter_reads_only_the_requested_endpoints_and_preserves_failures() {
     let mut candidate = base.clone();
     candidate.get_mut(CORE).unwrap()["install"][0]["source"] = json!("wrong/producer");
     let startup = serde_json::from_value(base["startup_execution"].clone()).unwrap();
+    let effective = candidate[FM].clone();
+    candidate.insert(FM.to_owned(), json!({"files":[]}));
+    candidate.insert(
+        ".chrono-harness/filemap.project.json".to_owned(),
+        json!({"files":effective["files"]}),
+    );
     let docs = Documents { base, candidate };
     let check = |oid: &str, changed: &BTreeSet<String>| {
         consumption::check_scoped(
             &docs,
             Some("base"),
             oid,
-            FM,
-            |_| Some(&startup),
+            |commit| match commit {
+                "base" => Some((&docs.base[FM], Some(&startup))),
+                "candidate" => Some((&effective, Some(&startup))),
+                _ => None,
+            },
             Some(POLICY),
             CHECK,
             changed,
@@ -489,4 +522,30 @@ fn scoped_adapter_reads_only_the_requested_endpoints_and_preserves_failures() {
             .checked
             .is_empty()
     );
+}
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+verus! {
+pub fn consumption_selects_exactly_the_requested_endpoint() {
+    use super::policy::scoped_declarations;
+    proof {
+        reveal_strlit("old");
+        reveal_strlit("current");
+        reveal_strlit("else");
+        assert("old"@.len() != "current"@.len());
+        assert("else"@.len() != "current"@.len());
+        assert("else"@.len() != "old"@.len());
+    }
+    let old = 1u8;
+    let current = 2u8;
+    let previous = Some(("old", &old));
+    let first = scoped_declarations("old", "current", &current, previous);
+    assert(first == Some(&old));
+    let second = scoped_declarations("current", "current", &current, previous);
+    assert(second == Some(&current));
+    let absent = scoped_declarations("else", "current", &current, previous);
+    assert(absent.is_none());
+}
 }
