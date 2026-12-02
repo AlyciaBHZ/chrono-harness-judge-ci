@@ -94,10 +94,7 @@ pub(super) fn validate(config: &CheckConfig, policy: &Policy) -> Result<(), Stri
     for (key, unit) in units {
         id(key).map_err(|_| format!("invalid CI unit ID: {key:?}"))?;
         artifact_path(&unit.report_path)?;
-        if !policy
-            .artifacts
-            .iter()
-            .any(|a| unit.report_path.starts_with(a))
+        if !policy.in_artifact_directory(&unit.report_path)
             || !paths.insert(unit.report_path.clone())
             || unit.tests.is_empty()
         {

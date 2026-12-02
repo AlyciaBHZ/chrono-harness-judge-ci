@@ -104,7 +104,7 @@ fn read(
     limit: u64,
 ) -> Result<Vec<u8>, String> {
     units::artifact_path(path)?;
-    if !policy.artifacts.iter().any(|a| path.starts_with(a)) {
+    if !policy.in_artifact_directory(path) {
         return Err("collection input is not a declared artifact".into());
     }
     let storage = crate::storage::Storage::open(root)?;
@@ -455,7 +455,7 @@ fn collect_checked(
         if input
             .artifacts
             .as_ref()
-            .is_some_and(|t| !p.artifacts.iter().any(|a| t.directory.starts_with(a)))
+            .is_some_and(|t| !p.in_artifact_directory(&t.directory))
         {
             return Err("original evidence transport is not a declared artifact".into());
         }
