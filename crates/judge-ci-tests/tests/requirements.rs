@@ -223,3 +223,28 @@ pub fn original_frames_accept_one_complete_line(bytes: &[u8])
     }
 }
 }
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn local_files_match_exactly_and_only_directories_can_hold_reports() {
+    let policy: chrono_judge_ci::Policy = serde_json::from_value(serde_json::json!({
+        "artifacts": [".chrono-harness/pr.json", ".chrono-harness/state/"],
+        "filemap": "files.json", "projects": "projects.json", "required_inputs": [],
+        "operation_timeout_seconds": 1, "operation_output_limit_bytes": 1024
+    }))
+    .unwrap();
+    for (path, declared, report_directory) in [
+        (".chrono-harness/pr.json", true, false),
+        (".chrono-harness/pr.json.bak", false, false),
+        (".chrono-harness/pr.json/child", false, false),
+        (".chrono-harness/state/report", true, true),
+        (".chrono-harness/state-old/report", false, false),
+    ] {
+        assert_eq!(policy.is_declared_artifact(path), declared, "{path}");
+        assert_eq!(
+            policy.in_artifact_directory(path),
+            report_directory,
+            "{path}"
+        );
+    }
+}
