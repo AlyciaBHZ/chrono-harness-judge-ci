@@ -21,36 +21,25 @@ pub(crate) struct Snapshot {
     pub(crate) originals: BTreeMap<String, String>,
 }
 
-/// Reuse a registration snapshot only for its selected FILEMAP. A directly
-/// configured root can also opt into fragments without a registration config.
+/// Use the fixed registry snapshot for its configured FILEMAP; for a custom
+/// root, request the sibling documents from the same runner endpoint.
 #[cfg(not(verus_keep_ghost))]
 pub(crate) fn scoped_filemap(
     path: &str,
     registration: Option<&Snapshot>,
-    read_root: impl FnOnce() -> Result<Value, String>,
     read_sources: impl FnOnce() -> Result<BTreeMap<String, Value>, String>,
     project: impl FnOnce(&BTreeMap<String, Value>) -> Result<Value, String>,
 ) -> Result<Value, String> {
-    let cached = registration.filter(|snapshot| {
-        snapshot
+    if let Some(snapshot) = registration {
+        let configured = snapshot
             .values
             .get(&snapshot.effective_path)
-            .and_then(|config| config["registries"]["filemap"].as_str())
-            == Some(path)
-    });
-    let root = match cached {
-        Some(snapshot) => snapshot
-            .values
-            .get(path)
-            .ok_or_else(|| format!("missing registered FILEMAP {path}"))?
-            .clone(),
-        None => read_root()?,
-    };
-    let fragmented = root.get("fragments").is_some();
-    effective_filemap(root, fragmented, || match cached {
-        Some(snapshot) => project(&snapshot.values),
-        None => project(&read_sources()?),
-    })
+            .and_then(|config| config["registries"]["filemap"].as_str());
+        if registered_filemap_matches(configured, path) {
+            return project(&snapshot.values);
+        }
+    }
+    project(&read_sources()?)
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -356,15 +345,14 @@ pub(crate) struct Entry {
 
 use vstd::prelude::*;
 verus! {
-/// A direct root needs no projection. A fragmented root must propagate the
-/// registration owner's exact result, including a rejected or missing source.
-pub fn effective_filemap<T, F: FnOnce() -> Result<T, String>>(
-    root: T, fragmented: bool, project: F,
-) -> (view: Result<T, String>)
-    requires fragmented ==> project.requires(()),
-    ensures if fragmented { project.ensures((), view) } else { view == Ok::<T, String>(root) },
+/// Cached documents are valid only for the exact registered root.
+pub fn registered_filemap_matches(configured: Option<&str>, path: &str) -> (matches: bool)
+    ensures matches == match configured { Some(root) => root@ == path@, None => false },
 {
-    if fragmented { project() } else { Ok(root) }
+    match configured {
+        Some(root) => <&str as vstd::contrib::exec_spec::ExecSpecEq>::exec_eq(root, path),
+        None => false,
+    }
 }
 pub fn terminal_error(trailing: bool, bound: bool, null_facts: bool) -> (error: Option<&'static str>)
     ensures error == if trailing { Some("E_PROTOCOL: trailing Git facts response") }

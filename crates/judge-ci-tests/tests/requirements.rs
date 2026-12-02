@@ -147,19 +147,14 @@ fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
     use std::collections::BTreeMap;
 
     let path = "custom/index.json";
-    let part = "custom/project.json";
-    let root = json!({"fragments":[part],"files":[]});
+    let part = "custom/filemap.project.json";
+    let root = json!({"files":[]});
     let row = json!({"path":"site/index.html"});
     let projected = json!({"files":[row]});
-    let sources = BTreeMap::from([
-        (path.to_owned(), root.clone()),
-        (part.to_owned(), json!({"files":[row]})),
-    ]);
-
     let snapshot: Snapshot = serde_json::from_value(json!({
-        "effective_path":"host.json", "values":{
+        "effective_path":"host.json","values":{
             "host.json":{"registries":{"filemap":path}},
-            (path):root, (part):sources[part]
+            (path):root, (part):{"files":[row]}
         }
     }))
     .unwrap();
@@ -167,8 +162,7 @@ fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
         scoped_filemap(
             path,
             Some(&snapshot),
-            || panic!("reread cached root"),
-            || panic!("reread cached fragment"),
+            || panic!("reread cached sources"),
             |documents| {
                 assert_eq!(documents, &snapshot.values);
                 Ok(projected.clone())
@@ -178,16 +172,15 @@ fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
         projected
     );
 
-    let custom = "site/filemap.json";
+    let custom = "site/FILEMAP.json";
     let direct = BTreeMap::from([
         (custom.to_owned(), root.clone()),
-        (part.to_owned(), sources[part].clone()),
+        ("site/filemap.extra.json".to_owned(), json!({"files":[row]})),
     ]);
     assert_eq!(
         scoped_filemap(
             custom,
             Some(&snapshot),
-            || Ok(root.clone()),
             || Ok(direct.clone()),
             |documents| {
                 assert_eq!(documents, &direct);
@@ -198,35 +191,35 @@ fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
         projected
     );
 
-    let single = json!({"files":[{"path":"base-only"}]});
+    let single = BTreeMap::from([(path.to_owned(), root.clone())]);
     assert_eq!(
         scoped_filemap(
             path,
             None,
             || Ok(single.clone()),
-            || panic!("old runner has no filemap-at operation"),
-            |_| panic!("single file must not request projection")
+            |documents| {
+                assert_eq!(documents, &single);
+                Ok(documents[path].clone())
+            }
         )
         .unwrap(),
-        single
+        root
     );
     assert_eq!(
         scoped_filemap(
             path,
             None,
-            || Ok(root.clone()),
-            || Err("missing fixed-commit fragment".into()),
+            || Err("missing fixed-commit source".into()),
             |_| panic!("incomplete sources must not be projected")
         )
         .unwrap_err(),
-        "missing fixed-commit fragment"
+        "missing fixed-commit source"
     );
     assert_eq!(
         scoped_filemap(
             path,
             None,
-            || Ok(root),
-            || Ok(sources),
+            || Ok(single),
             |_| Err("duplicate registration".into())
         )
         .unwrap_err(),
@@ -308,19 +301,17 @@ fn collector_sends_raw_original_only_after_size_admission() {
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
-pub fn fragmented_filemap_preserves_the_projection_and_inline_value() {
-    use super::policy::git_terminal::effective_filemap;
+pub fn registry_reuse_requires_the_selected_root() {
+    use super::policy::git_terminal::registered_filemap_matches;
     use crate::expect;
-    let refuse = || -> (value: Result<u64, String>)
-        ensures match value { Err(e) => e@ == "missing fragment"@, Ok(_) => false }
-    { Err("missing fragment".to_string()) };
-    expect(matches!(effective_filemap(12u64, false, refuse), Ok(12u64)));
-    match effective_filemap(12u64, true, refuse) {
-        Err(e) => expect(super::policy::verified_text::equal_text(e.as_str(), "missing fragment")),
-        Ok(_) => expect(false),
+    proof {
+        reveal_strlit("site/FILEMAP.json");
+        reveal_strlit("custom/project.json");
+        assert("site/FILEMAP.json"@.len() != "custom/project.json"@.len());
     }
-    let project = || -> (value: Result<u64, String>) ensures value == Ok::<u64,String>(23) { Ok(23) };
-    expect(matches!(effective_filemap(12u64, true, project), Ok(23u64)));
+    expect(registered_filemap_matches(Some("site/FILEMAP.json"), "site/FILEMAP.json"));
+    expect(!registered_filemap_matches(Some("site/FILEMAP.json"), "custom/project.json"));
+    expect(!registered_filemap_matches(None, "site/FILEMAP.json"));
 }
 
 pub fn original_frames_accept_one_complete_line(bytes: &[u8])

@@ -457,7 +457,6 @@ fn snapshot(
     let mut fm = scheduling_git::scoped_filemap(
         &p.filemap,
         registration.as_ref(),
-        || json(&at(reader, root, oid, &p.filemap)?),
         || reader.filemap_sources(root, oid, &p.filemap),
         |documents| {
             let view: FilemapView = query.read(

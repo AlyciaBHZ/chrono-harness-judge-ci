@@ -22,9 +22,9 @@
 
 ### FILEMAP fragments / FILEMAP 分片
 
-Scoped CI applies the file registrations from the root and its declared fragments at each commit. File validation, test selection and startup consumption share this view. With `policy.registration_config`, CI reuses the registered snapshot when its FILEMAP path matches `policy.filemap`. For a custom root, the installed runner provides `git-facts-v1` operation `filemap-at`. Fragmented hosts need the registration judge’s `filemap-view-v1` command. A single-file host can use its current tool versions.
+Scoped CI reads the configured root FILEMAP and its tracked `filemap.*.json` siblings at each commit. For example, add project-owned file rows to `.chrono-harness/filemap.project.json` beside `.chrono-harness/FILEMAP.json`. A host with a single FILEMAP can keep its current file. File validation, test selection and startup consumption share the registration judge’s `filemap-view-v1` result. If `policy.filemap` selects a custom root outside the registered snapshot, CI obtains its documents from the runner’s `git-facts-v1` operation `filemap-at`.
 
-scoped CI 按基线和候选各自的提交读取根 FILEMAP 与显式声明的分片。文件校验、选测及启动消费共享该提交的完整登记。当 `policy.registration_config` 中的 FILEMAP 与 `policy.filemap` 路径相同时，CI 复用该提交的登记快照。自定义根路径由 runner 的 `git-facts-v1` 操作 `filemap-at` 读取。使用分片的宿主需安装支持 `filemap-view-v1` 的 registration 判官。单表宿主可继续使用现有工具版本。
+scoped CI 在基线和候选的各自提交中读取根 FILEMAP 及同目录受 Git 跟踪的 `filemap.*.json`。例如，在 `.chrono-harness/FILEMAP.json` 同目录添加 `filemap.project.json` 就可以登记项目自己的文件。单表宿主可以沿用现有文件。文件校验、选测和启动消费使用 registration 判官 `filemap-view-v1` 返回的同一结果。当 `policy.filemap` 选择了登记快照之外的自定义根路径时，CI 通过 runner 的 `git-facts-v1` 操作 `filemap-at` 读取该路径及同目录的分片。
 
 scoped CI 遇到 schema 2 的项目登记时，通过 `chrono-judge-projects check-pairs-v1` 核对变更涉及的项目或脚本。宿主在工具登记中声明 `chrono-judge-projects` 时按其 `program` 启动，否则从 PATH 解析。调用使用当前配置登记的时间和输出上限。宿主从本仓 mise 配置所列的固定发行安装项目判官。
 

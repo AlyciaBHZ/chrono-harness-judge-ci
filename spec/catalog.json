@@ -18,7 +18,7 @@
       "behavior": "scoped 检查从 policy.facts_config 选择固定候选的 Git 绑定。使用同一读取器取得两端登记、提交父子、index 和脏状态，执行后再核对实际输入。",
       "acceptance": [
         "chrono-ci-check/v2 缺少有效的 .chrono-harness 配置路径时，在获取对象前报错。",
-        "两端各自在同一提交解析显式 FILEMAP 分片。文件检查、选测及启动消费使用该端点的完整登记，自定义 FILEMAP 路径也适用。",
+        "两端各自在同一提交解析根 FILEMAP 及同目录受 Git 跟踪的 filemap.*.json。文件检查、选测及启动消费使用该端点的完整登记，自定义 FILEMAP 路径也适用。",
         "按 FILEMAP 选中的操作顺序调用 routes 和 projects。显式预期版本不匹配时拒绝，允许空版本预期的 schema 仍保留实际执行物和原结果。"
       ],
       "requires": []
