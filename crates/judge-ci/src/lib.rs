@@ -168,6 +168,7 @@ impl Policy {
 #[derive(Debug)]
 #[cfg(not(verus_keep_ghost))]
 struct Snapshot {
+    registration: Option<scheduling_git::Snapshot>,
     registry: Value,
     filemap: Value,
     reservations: Option<FilemapReservations>,
@@ -430,6 +431,7 @@ fn snapshot(
     reader: &Reader,
     root: &Path,
     (oid, tree): (&str, InventoryTree),
+    profile: Option<(&str, &Value)>,
     mut p: Policy,
     endpoint: EndpointTools,
     query: &Query,
@@ -440,16 +442,40 @@ fn snapshot(
         registration,
         tools,
     } = endpoint;
-    let (mut fm, reservations) = scheduling_git::scoped_filemap(
+    let (view, reservations) = scheduling_git::scoped_filemap(
         &p.filemap,
         registration.as_ref(),
         || reader.filemap_sources(root, oid, &p.filemap),
         |documents| {
-            scheduling_git::project_filemap(&p.filemap, documents, &tree, |operation, input| {
-                query.read(program, operation, input)
-            })
+            let mut documents = documents.clone();
+            if !documents.contains_key(&p.projects) {
+                documents.insert(
+                    p.projects.clone(),
+                    json(&at(reader, root, oid, &p.projects)?)?,
+                );
+            }
+            if let Some((path, document)) = profile {
+                documents.insert(path.to_owned(), document.clone());
+            }
+            scheduling_git::project_filemap(
+                &p.filemap,
+                &p.projects,
+                profile.map(|(path, _)| path),
+                &documents,
+                &tree,
+                |operation, input| query.read(program, operation, input),
+            )
         },
     )?;
+    let mut fm = view.filemap;
+    let pr = view.projects;
+    if profile.is_some() && p.units.is_some() {
+        let projected = view.config.ok_or("missing projected CI profile")?;
+        p.units = Some(
+            serde_json::from_value(projected["policy"]["units"].clone())
+                .map_err(|e| format!("projected CI units: {e}"))?,
+        );
+    }
     if fm.get("configuration_edges").is_some() {
         let effective_config = registration.as_ref().map(|s| s.effective_path.as_str());
         let extra: Vec<Value> = query.read(
@@ -465,7 +491,6 @@ fn snapshot(
             .ok_or("expected FILEMAP project_edges array")?
             .extend(extra);
     }
-    let pr = json(&at(reader, root, oid, &p.projects)?)?;
     if ![object!(1), object!(2)].contains(&fm["schema_version"])
         || ![object!(1), object!(2)].contains(&pr["schema_version"])
     {
@@ -784,7 +809,25 @@ fn snapshot(
     }
     let scheduling = serde_json::from_value(fm["execution_scheduling"].clone())
         .map_err(|error| error.to_string())?;
+    let mut registration = registration;
+    if let Some(identity) = &mut registration {
+        if let Some((path, doc)) = profile {
+            identity.values.insert(path.to_owned(), doc.clone());
+        }
+        let canonical_profile =
+            identity.values[&identity.effective_path]["canonical_check"]["profile"]
+                .as_str()
+                .filter(|path| tree.contains_key(*path) && !identity.values.contains_key(*path));
+        if let Some(path) = canonical_profile {
+            let bytes = at(reader, root, oid, path)?;
+            identity.values.insert(path.to_owned(), json(&bytes)?);
+        }
+        if let Some(reservations) = &reservations {
+            reservations.project_registration(&p.filemap, identity);
+        }
+    }
     let snapshot = Snapshot {
+        registration,
         registry: pr,
         filemap: fm,
         reservations,
@@ -961,16 +1004,13 @@ fn ci_impact(
         let old_units = old.policy.units.as_ref().unwrap_or(&empty_units);
         let new_units = new.policy.units.as_ref().unwrap_or(&empty_units);
         for id in changed(old_units, new_units) {
-            for unit in [old_units.get(&id), new_units.get(&id)]
-                .into_iter()
-                .flatten()
-            {
-                for test in &unit.tests {
-                    extras
-                        .entry(test.clone())
-                        .or_default()
-                        .insert(format!("changed unit assignment: {id}"));
-                }
+            let old_unit = old_units.get(&id);
+            let new_unit = new_units.get(&id);
+            for test in units::changed_assignments(old_unit, new_unit) {
+                extras
+                    .entry(test.clone())
+                    .or_default()
+                    .insert(format!("changed unit assignment: {id}"));
             }
         }
         let changed_tools = changed(&old.tools, &new.tools);
@@ -1701,8 +1741,14 @@ fn inventory_profile(
         verify_oid(reader, root, base)?;
         let base_tree = tree(reader, root, base)?;
         let has_profile = base_tree.contains_key(&req.config_path);
-        let op = if has_profile {
-            let c: CheckConfig = decode(&at(reader, root, base, &req.config_path)?)?;
+        let original_profile = if has_profile {
+            Some(json(&at(reader, root, base, &req.config_path)?)?)
+        } else {
+            None
+        };
+        let op = if let Some(original) = &original_profile {
+            let c: CheckConfig =
+                serde_json::from_value(original.clone()).map_err(|e| e.to_string())?;
             let op = policy(root, &c)?;
             previous = c.schema;
             if op.filemap != p.filemap || op.projects != p.projects {
@@ -1743,6 +1789,9 @@ fn inventory_profile(
                 reader,
                 root,
                 (base, base_tree),
+                original_profile
+                    .as_ref()
+                    .map(|doc| (req.config_path.as_str(), doc)),
                 op,
                 base_tools,
                 &query,
@@ -1761,6 +1810,7 @@ fn inventory_profile(
         reader,
         root,
         (&req.candidate, tree(reader, root, &req.candidate)?),
+        Some((&req.config_path, &json(&bytes)?)),
         p.clone(),
         candidate_tools,
         &query,
@@ -1848,11 +1898,11 @@ fn inventory_profile(
     let mut declarations = object!(new.tools.values().cloned().collect::<Vec<_>>());
     if registered_base.is_none() {
         if let Some(config_path) = &p.registration_config {
-            let mut identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
-            if let Some(reservations) = &new.reservations {
-                reservations.project_registration(&p.filemap, &mut identity);
-            }
-            let values = identity.values;
+            let identity = new
+                .registration
+                .as_ref()
+                .ok_or("missing candidate registration")?;
+            let values = &identity.values;
             let cfg = &values[&identity.effective_path];
             if cfg["schema_version"] == 4 {
                 check_registration_documents(
@@ -1895,16 +1945,16 @@ fn inventory_profile(
     if let (Some(config_path), Some((base, old))) =
         (&p.registration_config, registered_base.zip(old.as_ref()))
     {
-        let mut a_identity = reader.registry_snapshot(root, base, config_path)?;
-        let mut b_identity = reader.registry_snapshot(root, &req.candidate, config_path)?;
-        if let Some(reservations) = &old.reservations {
-            reservations.project_registration(&old.policy.filemap, &mut a_identity);
-        }
-        if let Some(reservations) = &new.reservations {
-            reservations.project_registration(&p.filemap, &mut b_identity);
-        }
-        let a = a_identity.values;
-        let b = b_identity.values;
+        let a_identity = old
+            .registration
+            .as_ref()
+            .ok_or("missing base registration")?;
+        let b_identity = new
+            .registration
+            .as_ref()
+            .ok_or("missing candidate registration")?;
+        let a = &a_identity.values;
+        let b = &b_identity.values;
         let b_config = b
             .get(&b_identity.effective_path)
             .ok_or("missing effective candidate registration config")?;
@@ -2034,6 +2084,8 @@ fn inventory_profile(
             evidence,
         )?;
     }
+    let mut p = p;
+    p.units.clone_from(&new.policy.units);
     Ok(Inventory {
         config,
         p,

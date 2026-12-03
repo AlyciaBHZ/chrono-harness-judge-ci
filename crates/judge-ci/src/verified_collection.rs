@@ -50,6 +50,10 @@ pub mod unit_admission;
 #[cfg(verus_keep_ghost)]
 #[path = "units.rs"]
 pub mod unit_protocol;
+#[cfg(not(verus_keep_ghost))]
+pub mod unit_protocol {
+    pub use crate::units::assignment_affected;
+}
 
 #[cfg(verus_keep_ghost)]
 #[path = "observed.rs"]

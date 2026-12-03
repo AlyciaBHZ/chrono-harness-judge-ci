@@ -4,7 +4,7 @@
 
 在仓库根目录运行 `mise exec -- ./check.sh`。本仓的 mise 配置固定 Verus 版本，按变更验证CI 原件准入与汇总。
 
-产品和测试从本仓源码与 crates.io 锁文件独立构建。运行时通过宿主安装的 `chrono-harness` 获取固定两端的 Git 事实、原进程回执、受保留策略管理的文件和准备阶段身份，通过 `chrono-judge-routes` 查询执行单元、计划与回执。部署时使用本仓 mise 配置中的发行版本及 SHA-256。
+产品和测试从本仓源码与 crates.io 锁文件独立构建。运行时通过宿主安装的 `chrono-harness` 获取固定两端的 Git 事实、原进程回执、受保留策略管理的文件和准备阶段身份，通过 `chrono-judge-routes` 查询执行单元、计划与回执。本仓开发环境使用本仓 mise 配置中的发行版本及 SHA-256。
 
 ## CI 输入查询
 
@@ -25,6 +25,10 @@
 Scoped CI reads the configured root FILEMAP and its tracked `filemap.*.json` siblings at each commit. For example, add project-owned file rows to `.chrono-harness/filemap.project.json` beside `.chrono-harness/FILEMAP.json`. A host with a single FILEMAP can keep its current file. File validation, test selection and startup consumption share the registration judge’s `filemap-view-v1` result. If `policy.filemap` selects a custom root outside the registered snapshot, CI obtains its documents from the runner’s `git-facts-v1` operation `filemap-at`.
 
 scoped CI 在基线和候选的各自提交中读取根 FILEMAP 及同目录受 Git 跟踪的 `filemap.*.json`。例如，在 `.chrono-harness/FILEMAP.json` 同目录添加 `filemap.project.json` 就可以登记项目自己的文件。单表宿主可以沿用现有文件。文件校验、选测和启动消费使用 registration 判官 `filemap-view-v1` 返回的同一结果。当 `policy.filemap` 选择了登记快照之外的自定义根路径时，CI 通过 runner 的 `git-facts-v1` 操作 `filemap-at` 读取该路径及同目录的分片。
+
+A scoped host using this release installs chrono-judge-registration v0.1.27 to project its FILEMAP, projects registry and CI profile from each commit. A scoped v3 host declares each unit and its report in `policy.units`. Shards can assign their own plans to one of those units. An edit to membership selects the added or removed members. Moving a unit's report selects all producers of the old and new reports. [Registration release and checksums](https://github.com/chrono-harness/chrono-harness-judge-registration/releases/tag/v0.1.27)
+
+书库分片可以登记项目操作，并用 `unit_tests` 把同一分片的计划分配到独立 CI 配方的 `policy.units`。CI 分别从基线和候选读取文件、项目和配方，再用各端点的登记结果调度、执行和收集。单元增减成员时，仅此项变化涉及的计划进入选测。单元改换报告路径时，新旧报告的全部生产者进入选测。
 
 A root FILEMAP with `reserved_files` opts scoped CI into the installed registration judge’s `filemap-tree-view-v1`. Each call receives that endpoint’s fixed Git paths and modes. Concrete rows feed inventory and their declared edges feed test and route selection. When a delta touches a reserved file, CI requires the same `reserved_files` in both commits. The registration owner can merge an empty reservation first, then a later change can add the matching file.
 

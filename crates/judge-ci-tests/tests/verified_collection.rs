@@ -18,6 +18,16 @@ mod native_requirements;
 verus! {
 
 #[cfg_attr(not(verus_keep_ghost), test)]
+fn changed_scoped_unit_assignments_select_the_affected_tests() {
+    use policy::unit_protocol::assignment_affected;
+    expect(assignment_affected(false, true, true));
+    expect(assignment_affected(true, false, true));
+    expect(!assignment_affected(true, true, true));
+    expect(assignment_affected(true, true, false));
+    expect(!assignment_affected(false, false, false));
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
 fn scoped_requests_and_original_git_rows_follow_host_inputs() {
     use policy::judge_request::inherited_key_allowed;
     let name = [80u8,65u8,84u8,72u8];
