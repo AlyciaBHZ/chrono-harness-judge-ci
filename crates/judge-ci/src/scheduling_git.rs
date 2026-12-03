@@ -13,7 +13,7 @@ use std::{
 };
 
 #[cfg(not(verus_keep_ghost))]
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct Snapshot {
     pub(crate) values: BTreeMap<String, Value>,
     pub(crate) effective_path: String,
@@ -79,14 +79,16 @@ pub(crate) fn scoped_filemap<T>(
 pub(crate) type InventoryTree = BTreeMap<String, (String, String)>;
 
 #[cfg(not(verus_keep_ghost))]
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 pub(crate) struct FilemapView {
-    filemap: Value,
+    pub(crate) filemap: Value,
+    pub(crate) projects: Value,
+    pub(crate) config: Option<Value>,
     file_origins: Option<BTreeMap<String, FileOrigin>>,
 }
 
 #[cfg(not(verus_keep_ghost))]
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct FileOrigin {
     path: String,
     pointer: String,
@@ -103,30 +105,31 @@ pub(crate) struct FilemapReservations {
 #[cfg(not(verus_keep_ghost))]
 pub(crate) fn project_filemap(
     path: &str,
+    projects_path: &str,
+    profile_path: Option<&str>,
     documents: &BTreeMap<String, Value>,
     tree: &InventoryTree,
     read: impl FnOnce(&str, &Value) -> Result<FilemapView, String>,
-) -> Result<(Value, Option<FilemapReservations>), String> {
+) -> Result<(FilemapView, Option<FilemapReservations>), String> {
+    let mut input = json!({"path":path,"projects_path":projects_path,"documents":documents});
+    if let Some(profile) = profile_path {
+        input["config_path"] = json!(profile);
+    }
     let Some(root) = documents
         .get(path)
         .filter(|root| root.get("reserved_files").is_some())
     else {
-        let view = read(
-            "filemap-view-v1",
-            &json!({"path":path,"documents":documents}),
-        )?;
-        return Ok((view.filemap, None));
+        return Ok((read("filemap-view-v1", &input)?, None));
     };
     let modes: BTreeMap<_, _> = tree.iter().map(|(path, (mode, _))| (path, mode)).collect();
-    let view = read(
-        "filemap-tree-view-v1",
-        &json!({"path":path,"documents":documents,"tree":modes}),
-    )?;
+    input["tree"] = json!(modes);
+    let mut view = read("filemap-tree-view-v1", &input)?;
     if view.filemap.get("reserved_files").is_some() {
         return Err("E_FILEMAP_RESERVATION: tree view did not consume reserved_files".into());
     }
     let origins = view
         .file_origins
+        .take()
         .ok_or("E_FILEMAP_RESERVATION: missing file origins")?;
     let mut paths = BTreeSet::new();
     for (file, origin) in origins {
@@ -173,7 +176,7 @@ pub(crate) fn project_filemap(
             .cloned(),
     );
     Ok((
-        view.filemap,
+        view,
         Some(FilemapReservations {
             declarations,
             paths,

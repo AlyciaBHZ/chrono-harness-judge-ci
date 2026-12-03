@@ -10,6 +10,13 @@ use vstd::prelude::*;
 verus! {
 pub const SCOPED_PROTOCOL: &'static str = "chrono-ci-judge/v2";
 
+/// Decide whether a plan is affected by changes to its execution unit membership or report.
+pub fn assignment_affected(before: bool, after: bool, same_report: bool) -> (affected: bool)
+    ensures affected == (before != after || (before && after && !same_report)),
+{
+    if same_report { before != after } else { before || after }
+}
+
 pub fn selected_protocol<'a, T>(scope: &Option<T>, unscoped: &'a str) -> (protocol: &'a str)
     ensures protocol@ == if scope.is_some() { "chrono-ci-judge/v2"@ } else { unscoped@ },
 {
@@ -111,6 +118,21 @@ pub(super) fn validate(config: &CheckConfig, policy: &Policy) -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+/// A report change affects all producers. A membership edit affects the moved tests.
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn changed_assignments<'a>(
+    before: Option<&'a Unit>,
+    after: Option<&'a Unit>,
+) -> BTreeSet<&'a String> {
+    let old: BTreeSet<_> = before.into_iter().flat_map(|unit| &unit.tests).collect();
+    let new: BTreeSet<_> = after.into_iter().flat_map(|unit| &unit.tests).collect();
+    let same_report = before.map(|unit| &unit.report_path) == after.map(|unit| &unit.report_path);
+    old.union(&new)
+        .copied()
+        .filter(|test| assignment_affected(old.contains(test), new.contains(test), same_report))
+        .collect()
 }
 
 #[cfg(not(verus_keep_ghost))]

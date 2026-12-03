@@ -270,13 +270,18 @@ fn scoped_filemap_uses_the_existing_operation_without_root_reservations() {
     let filemap = json!({"schema_version":2,"files":[]});
     let documents = BTreeMap::from([(path.to_owned(), filemap.clone())]);
     let tree = BTreeMap::from([("docs/readme".into(), ("100644".into(), "blob".into()))]);
-    let (view, reservations) = project_filemap(path, &documents, &tree, |op, input| {
+    let (view, reservations) = project_filemap(path, "projects.json", Some("check.json"), &documents, &tree, |op, input| {
         assert_eq!(op, "filemap-view-v1");
-        assert_eq!(input, &json!({"path":path,"documents":documents}));
-        Ok(serde_json::from_value(json!({"filemap":filemap})).unwrap())
+        assert_eq!(input, &json!({"path":path,"projects_path":"projects.json","config_path":"check.json","documents":documents}));
+        Ok(serde_json::from_value(json!({"filemap":filemap,"projects":{"scripts":["book"]},"config":{"policy":{"units":{"book":{"tests":["test:book"]}}}}})).unwrap())
     })
     .unwrap();
-    assert_eq!(view, filemap);
+    assert_eq!(view.filemap, filemap);
+    assert_eq!(view.projects["scripts"], json!(["book"]));
+    assert_eq!(
+        view.config.unwrap()["policy"]["units"]["book"]["tests"],
+        json!(["test:book"])
+    );
     assert!(reservations.is_none());
 }
 
@@ -323,7 +328,7 @@ fn scoped_reservation_views_bind_fixed_modes_and_protect_proof_deltas() {
             files.push(generated.clone());
             origins[proof] = json!({"path":path,"pointer":"/reserved_files/0"});
         }
-        let (map, reservations) = project_filemap(path, &registration.values, tree, |op, input| {
+        let (map, reservations) = project_filemap(path, "projects.json", Some("check.json"), &registration.values, tree, |op, input| {
             assert_eq!(op, "filemap-tree-view-v1");
             assert_eq!(input["path"], path);
             assert_eq!(input["documents"], json!(registration.values));
@@ -333,12 +338,12 @@ fn scoped_reservation_views_bind_fixed_modes_and_protect_proof_deltas() {
             }
             assert_eq!(input["tree"], modes);
             Ok(serde_json::from_value(
-                json!({"filemap":{"schema_version":2,"files":files},"file_origins":origins}),
+                json!({"filemap":{"schema_version":2,"files":files},"projects":{"scripts":[]},"file_origins":origins}),
             )
             .unwrap())
         })
         .unwrap();
-        assert_eq!(map["files"], json!(files));
+        assert_eq!(map.filemap["files"], json!(files));
         let reservations = reservations.unwrap();
         reservations.project_registration(path, &mut registration);
         let root_files = if materialized {
@@ -384,11 +389,18 @@ fn scoped_reservation_projection_propagates_the_registration_rejection() {
     let documents = BTreeMap::from([(path.to_owned(), json!({"reserved_files":[]}))]);
     for modes in ["120000", "160000"] {
         let tree = BTreeMap::from([("Solution.lean".into(), (modes.into(), "oid".into()))]);
-        let result = project_filemap(path, &documents, &tree, |op, input| {
-            assert_eq!(op, "filemap-tree-view-v1");
-            assert_eq!(input["tree"]["Solution.lean"], modes);
-            Err("registration rejected a reserved nonregular entry".into())
-        });
+        let result = project_filemap(
+            path,
+            "projects.json",
+            Some("check.json"),
+            &documents,
+            &tree,
+            |op, input| {
+                assert_eq!(op, "filemap-tree-view-v1");
+                assert_eq!(input["tree"]["Solution.lean"], modes);
+                Err("registration rejected a reserved nonregular entry".into())
+            },
+        );
         assert_eq!(
             result.unwrap_err(),
             "registration rejected a reserved nonregular entry"
