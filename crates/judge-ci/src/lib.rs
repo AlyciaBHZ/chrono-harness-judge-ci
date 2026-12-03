@@ -814,11 +814,11 @@ fn snapshot(
         if let Some((path, doc)) = profile {
             identity.values.insert(path.to_owned(), doc.clone());
         }
-        if let Some(path) =
-            identity.values[&identity.effective_path]["canonical_check"]["profile"].as_str()
-            && tree.contains_key(path)
-            && !identity.values.contains_key(path)
-        {
+        let canonical_profile =
+            identity.values[&identity.effective_path]["canonical_check"]["profile"]
+                .as_str()
+                .filter(|path| tree.contains_key(*path) && !identity.values.contains_key(*path));
+        if let Some(path) = canonical_profile {
             let bytes = at(reader, root, oid, path)?;
             identity.values.insert(path.to_owned(), json(&bytes)?);
         }
