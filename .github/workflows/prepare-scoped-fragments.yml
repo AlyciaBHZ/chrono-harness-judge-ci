@@ -30,11 +30,11 @@ jobs:
           set -euo pipefail
           export PATH="$PWD/.chrono-harness/bin:$PATH"
           git fetch --no-tags origin refs/heads/integration/163-scoped-fragments
-          test "$(git rev-parse FETCH_HEAD)" = ef95727a5e9f20499f28a2ea989a1c560a0e8c83
+          test "$(git rev-parse FETCH_HEAD)" = eaa3cc15c600a85436867903184732cfe99c5299
           chrono-worktree start --host-root "$PWD" --config .chrono-harness/worktree.json --kind integration --name 163-scoped-fragments --path "$RUNNER_TEMP/scoped-fragments"
           cd "$RUNNER_TEMP/scoped-fragments"
           test "$(git rev-parse HEAD)" = 018a28b5ddc8092999f96d5f85f44a80285be8d4
-          git merge --ff-only ef95727a5e9f20499f28a2ea989a1c560a0e8c83
+          git merge --ff-only eaa3cc15c600a85436867903184732cfe99c5299
       - name: Capture and check the canonical local candidate on Ubuntu
         shell: bash
         env:
