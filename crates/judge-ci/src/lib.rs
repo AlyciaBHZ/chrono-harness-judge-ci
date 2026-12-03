@@ -570,6 +570,7 @@ fn snapshot(
     let mut ops = BTreeMap::new();
     let mut nodes = BTreeSet::new();
     if let Some(snapshot) = &registration {
+        nodes.extend(scheduling_git::registered_check_nodes(snapshot)?);
         let config = snapshot
             .values
             .get(&snapshot.effective_path)
