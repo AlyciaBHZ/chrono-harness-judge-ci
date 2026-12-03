@@ -141,6 +141,36 @@ fn scheduling_reads_fixed_snapshots_and_preserves_the_first_git_error() {
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn inventory_resolves_only_the_selected_judge_table_and_declared_check_operations() {
+    use scheduling_git::{Snapshot, registered_check_nodes};
+    use serde_json::json;
+    let mut snapshot: Snapshot = serde_json::from_value(json!({
+        "effective_path": "mac.json", "values": {
+            "mac.json": {"registries":{"judges":"mac-judges.json"}, "canonical_check":{
+                "operation":"validate.delta","inputs":{"local":{"operation":"prepare.local"},"ci":{"operation":"prepare.ci"}}}},
+            "mac-judges.json":{"judges":[{"id":"registration"}]},
+            "other-judges.json":{"judges":[{"id":"other-platform"}]},
+            "FILEMAP.json":{"project_edges":[{"from":"tool:lookup","to":"judge:unregistered"}]}
+        }
+    })).unwrap();
+    assert_eq!(
+        registered_check_nodes(&snapshot).unwrap(),
+        [
+            "judge:registration",
+            "operation:validate.delta",
+            "operation:prepare.local",
+            "operation:prepare.ci",
+        ]
+    );
+    snapshot.values.remove("mac-judges.json");
+    assert_eq!(
+        registered_check_nodes(&snapshot).unwrap_err(),
+        "missing registered judge document: mac-judges.json"
+    );
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn scoped_filemap_selects_direct_or_registered_sources_at_its_own_endpoint() {
     use scheduling_git::{Snapshot, scoped_filemap};
     use serde_json::json;

@@ -21,6 +21,39 @@ pub(crate) struct Snapshot {
     pub(crate) originals: BTreeMap<String, String>,
 }
 
+/// Bind scoped graph consumers to the judge table and check operations of this endpoint.
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn registered_check_nodes(snapshot: &Snapshot) -> Result<Vec<String>, String> {
+    let config = snapshot
+        .values
+        .get(&snapshot.effective_path)
+        .ok_or("missing effective registration config")?;
+    let judges_path = config["registries"]["judges"]
+        .as_str()
+        .ok_or("missing judge registry path")?;
+    let judges = snapshot
+        .values
+        .get(judges_path)
+        .ok_or_else(|| format!("missing registered judge document: {judges_path}"))?;
+    let mut nodes = Vec::new();
+    for binding in judges["judges"]
+        .as_array()
+        .ok_or("judge bindings missing")?
+    {
+        let judge = binding["id"]
+            .as_str()
+            .ok_or("registered judge ID missing")?;
+        nodes.push(format!("judge:{judge}"));
+    }
+    let check = &config["canonical_check"];
+    for declaration in [check, &check["inputs"]["local"], &check["inputs"]["ci"]] {
+        if let Some(operation) = declaration["operation"].as_str() {
+            nodes.push(format!("operation:{operation}"));
+        }
+    }
+    Ok(nodes)
+}
+
 /// Use the fixed registry snapshot for its configured FILEMAP; for a custom
 /// root, request the sibling documents from the same runner endpoint.
 #[cfg(not(verus_keep_ghost))]
