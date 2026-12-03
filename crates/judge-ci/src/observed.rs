@@ -177,7 +177,7 @@ fn receive(mut input: impl Read, limit: usize) -> Result<Observation, String> {
     }
 }
 
-/// Use the registered program with the source process's input, deadline and ownership descriptors.
+/// Run the registered program with the source process's input, deadline and ownership descriptors.
 #[cfg(not(verus_keep_ghost))]
 pub(crate) fn run(
     root: &Path,
