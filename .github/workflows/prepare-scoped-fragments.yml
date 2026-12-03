@@ -30,16 +30,16 @@ jobs:
           set -euo pipefail
           export PATH="$PWD/.chrono-harness/bin:$PATH"
           git fetch --no-tags origin refs/heads/integration/163-scoped-fragments
-          test "$(git rev-parse FETCH_HEAD)" = 612c47c6b607de7f35453c62ec1ac10ebce36c5d
+          test "$(git rev-parse FETCH_HEAD)" = c8b7af3ae37119813dbba2b0cf3cfbf4ad345b03
           chrono-worktree start --host-root "$PWD" --config .chrono-harness/worktree.json --kind integration --name 163-scoped-fragments --path "$RUNNER_TEMP/scoped-fragments"
           cd "$RUNNER_TEMP/scoped-fragments"
           test "$(git rev-parse HEAD)" = 018a28b5ddc8092999f96d5f85f44a80285be8d4
-          git merge --ff-only 612c47c6b607de7f35453c62ec1ac10ebce36c5d
+          git merge --ff-only c8b7af3ae37119813dbba2b0cf3cfbf4ad345b03
       - name: Check out the verified candidate component inputs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: candidate-components
-          ref: 612c47c6b607de7f35453c62ec1ac10ebce36c5d
+          ref: c8b7af3ae37119813dbba2b0cf3cfbf4ad345b03
           persist-credentials: false
       - uses: ./candidate-components/.chrono-harness/ci/fixed-components
       - name: Capture and check the canonical local candidate on Ubuntu
