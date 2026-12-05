@@ -983,6 +983,20 @@ pub fn forward_file_registration(
     }
     Ok(missing)
 }
+/// Include changed row identities even when only a FILEMAP shard changed in Git.
+#[cfg(not(verus_keep_ghost))]
+pub fn file_row_seeds(
+    paths: &BTreeSet<String>,
+    before_rows: &BTreeMap<String, Value>,
+    candidate_rows: &BTreeMap<String, Value>,
+) -> BTreeSet<String> {
+    paths
+        .iter()
+        .cloned()
+        .chain(changed(before_rows, candidate_rows))
+        .map(|path| format!("file:{path}"))
+        .collect()
+}
 // Scoped CI owns legacy seeds and selections; it consumes only shared union/closure mechanics.
 #[cfg(not(verus_keep_ghost))]
 fn ci_impact(
@@ -997,7 +1011,12 @@ fn ci_impact(
     } else {
         new.tree.keys().cloned().collect()
     };
-    let mut seeds: BTreeSet<_> = paths.iter().map(|p| format!("file:{p}")).collect();
+    let empty_rows = BTreeMap::new();
+    let mut seeds = file_row_seeds(
+        &paths,
+        old.map(|snapshot| &snapshot.files).unwrap_or(&empty_rows),
+        &new.files,
+    );
     let mut extras: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     if let Some(old) = old {
         // Adopting a new document contract affects every declared owner, even
@@ -1009,9 +1028,6 @@ fn ci_impact(
                     .chain(new.owner_nodes.values())
                     .cloned(),
             );
-        }
-        for path in changed(&old.files, &new.files) {
-            seeds.insert(format!("file:{path}"));
         }
         for p in changed(&old.projects, &new.projects) {
             for snapshot in [old, new] {

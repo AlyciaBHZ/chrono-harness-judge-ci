@@ -739,3 +739,38 @@ fn forward_registration_admits_only_complete_inventory_repairs() {
             .is_empty()
     );
 }
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn inventory_repair_seeds_both_new_rows_when_git_only_changes_the_shard() {
+    use chrono_judge_ci::file_row_seeds;
+    use serde_json::json;
+    use std::collections::{BTreeMap, BTreeSet};
+    let shard = ".chrono-harness/filemap.publication.json".to_owned();
+    let en = "books/omega-unification/en/appendix-g-arc-body-reflection-quotient.md".to_owned();
+    let zh = "books/omega-unification/zh/appendix-g-arc-body-reflection-quotient.md".to_owned();
+    let row =
+        |path: &str| json!({"path":path,"edges":[{"kind":"test-execution","to":"test:tbook"}]});
+    let before = BTreeMap::from([(shard.clone(), row(&shard))]);
+    let mut candidate = before.clone();
+    candidate.insert(en.clone(), row(&en));
+    candidate.insert(zh.clone(), row(&zh));
+    let git_paths = BTreeSet::from([shard.clone()]);
+    let seeds = file_row_seeds(&git_paths, &before, &candidate);
+    assert_eq!(
+        seeds,
+        BTreeSet::from([
+            format!("file:{shard}"),
+            format!("file:{en}"),
+            format!("file:{zh}")
+        ])
+    );
+    assert_eq!(
+        file_row_seeds(&git_paths, &candidate, &candidate),
+        BTreeSet::from([format!("file:{shard}")])
+    );
+    assert_eq!(
+        file_row_seeds(&BTreeSet::new(), &candidate, &before),
+        BTreeSet::from([format!("file:{en}"), format!("file:{zh}")])
+    );
+}
