@@ -633,3 +633,109 @@ fn fixed_tree_entries_distinguish_gitlinks_from_blobs() {
     }
     assert!(!regular_blob_mode("160000"));
 }
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn forward_registration_admits_only_complete_inventory_repairs() {
+    use chrono_judge_ci::forward_file_registration;
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+    let path = ".chrono-harness/FILEMAP.json";
+    let shard = ".chrono-harness/filemap.project.json";
+    let names = [path, shard, "known.rs", "missing.en.md", "missing.zh.md"];
+    let before_tree: BTreeMap<_, _> = names
+        .into_iter()
+        .map(|name| (name.to_owned(), ("100644".into(), "old".into())))
+        .collect();
+    let row = |name| {
+        json!({"path":name,"owner":"book","cost":"unknown",
+                          "surface":"documentation","edges":[{"kind":"test-execution","to":"test:book"}]})
+    };
+    let before = json!({"schema_version":2,"files":[row(path),row(shard),row("known.rs")],"project_edges":[]});
+    let mut after = before.clone();
+    after["files"]
+        .as_array_mut()
+        .unwrap()
+        .extend([row("missing.en.md"), row("missing.zh.md")]);
+    let mut after_tree = before_tree.clone();
+    after_tree.get_mut(shard).unwrap().1 = "new".into();
+    let check = |tree: &BTreeMap<String, (String, String)>, fm: &Value| {
+        forward_file_registration("base-oid", path, &before_tree, &before, tree, fm)
+    };
+    let repaired = check(&after_tree, &after).unwrap();
+    assert_eq!(
+        repaired,
+        ["missing.en.md".to_owned(), "missing.zh.md".to_owned()].into()
+    );
+    for (name, edit) in [
+        ("missing one row", 0),
+        ("changed existing edge", 1),
+        ("changed policy", 2),
+        ("removed old row", 3),
+        ("extra nonexistent row", 4),
+    ] {
+        let mut bad = after.clone();
+        match edit {
+            0 => {
+                bad["files"].as_array_mut().unwrap().pop();
+            }
+            1 => {
+                bad["files"][2]["edges"] = json!([]);
+            }
+            2 => {
+                bad["project_edges"] = json!([{"new":"policy"}]);
+            }
+            3 => {
+                bad["files"].as_array_mut().unwrap().remove(2);
+            }
+            _ => {
+                bad["files"].as_array_mut().unwrap().push(row("absent"));
+            }
+        }
+        let error = check(&after_tree, &bad).unwrap_err();
+        assert!(
+            error.contains("unregistered tracked path at base-oid: missing.en.md"),
+            "{name}: {error}"
+        );
+    }
+    for (name, edit) in [
+        ("changed missing content", 0),
+        ("changed known content", 1),
+        ("changed mode", 2),
+        ("added path", 3),
+        ("removed path", 4),
+    ] {
+        let mut bad = after_tree.clone();
+        match edit {
+            0 => {
+                bad.get_mut("missing.en.md").unwrap().1 = "different".into();
+            }
+            1 => {
+                bad.get_mut("known.rs").unwrap().1 = "different".into();
+            }
+            2 => {
+                bad.get_mut(shard).unwrap().0 = "100755".into();
+            }
+            3 => {
+                bad.insert("added".into(), ("100644".into(), "new".into()));
+            }
+            _ => {
+                bad.remove("missing.zh.md");
+            }
+        }
+        assert!(check(&bad, &after).is_err(), "{name}");
+    }
+    let mut symlink_tree = before_tree.clone();
+    symlink_tree.get_mut("missing.en.md").unwrap().0 = "120000".into();
+    assert!(
+        forward_file_registration("base", path, &symlink_tree, &before, &symlink_tree, &after)
+            .is_err()
+    );
+    let mut product_change = after_tree.clone();
+    product_change.get_mut("known.rs").unwrap().1 = "ordinary-change".into();
+    assert!(
+        forward_file_registration("base", path, &after_tree, &after, &product_change, &after)
+            .unwrap()
+            .is_empty()
+    );
+}

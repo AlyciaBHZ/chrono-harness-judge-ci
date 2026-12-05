@@ -437,6 +437,7 @@ fn snapshot(
     query: &Query,
     program: &str,
     adoption: bool,
+    defer_missing_inventory: bool,
 ) -> Result<Snapshot, String> {
     let EndpointTools {
         registration,
@@ -728,7 +729,7 @@ fn snapshot(
         nodes.insert(format!("file:{path}"));
     }
     for path in tree.keys() {
-        if !files.contains_key(path) {
+        if !defer_missing_inventory && !files.contains_key(path) {
             return Err(format!("unregistered tracked path at {oid}: {path}"));
         }
         if p.is_declared_artifact(path) {
@@ -894,6 +895,93 @@ fn changed<T: PartialEq>(a: &BTreeMap<String, T>, b: &BTreeMap<String, T>) -> BT
         .filter(|k| a.get(*k) != b.get(*k))
         .cloned()
         .collect()
+}
+/// Admit only a complete, inventory-only repair of missing historical file rows.
+/// Existing declarations and file contents remain historical data; missing rows
+/// are not invented for the base. Their new candidate edges enter ordinary DELTA.
+#[cfg(not(verus_keep_ghost))]
+pub fn forward_file_registration(
+    base: &str,
+    filemap_path: &str,
+    before_tree: &BTreeMap<String, (String, String)>,
+    before: &Value,
+    candidate_tree: &BTreeMap<String, (String, String)>,
+    candidate: &Value,
+) -> Result<BTreeSet<String>, String> {
+    let rows = |document: &Value| -> Result<BTreeMap<String, Value>, String> {
+        let mut rows = BTreeMap::new();
+        for row in array(document, "files")? {
+            let path = text(row, "path")?;
+            if rows.insert(path.to_owned(), row.clone()).is_some() {
+                return Err(format!("duplicate FILEMAP path {path}"));
+            }
+        }
+        Ok(rows)
+    };
+    let before_rows = rows(before)?;
+    let missing: BTreeSet<_> = before_tree
+        .keys()
+        .filter(|path| !before_rows.contains_key(*path))
+        .cloned()
+        .collect();
+    let Some(first) = missing.first() else {
+        return Ok(missing);
+    };
+    let reject = |reason| {
+        format!(
+            "unregistered tracked path at {base}: {first}; forward registration denied: {reason}"
+        )
+    };
+    let candidate_rows = rows(candidate)?;
+    if before_tree.keys().ne(candidate_tree.keys()) {
+        return Err(reject("tracked path set changed"));
+    }
+    let parent = Path::new(filemap_path).parent().unwrap_or(Path::new(""));
+    for (path, (mode, oid)) in before_tree {
+        let (new_mode, new_oid) = &candidate_tree[path];
+        let path_ref = Path::new(path);
+        let sibling = path_ref.parent() == Some(parent)
+            && path_ref
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("filemap.") && name.ends_with(".json"));
+        if mode != new_mode || (oid != new_oid && path != filemap_path && !sibling) {
+            return Err(reject("non-FILEMAP bytes or file mode changed"));
+        }
+    }
+    if missing
+        .iter()
+        .any(|path| !regular_blob_mode(&before_tree[path].0))
+    {
+        return Err(reject("missing historical file is not a regular blob"));
+    }
+    if before_rows
+        .iter()
+        .any(|(path, row)| candidate_rows.get(path) != Some(row))
+    {
+        return Err(reject("existing file row changed or was removed"));
+    }
+    let added: BTreeSet<_> = candidate_rows
+        .keys()
+        .filter(|path| !before_rows.contains_key(*path))
+        .cloned()
+        .collect();
+    if added != missing || candidate_rows.keys().ne(candidate_tree.keys()) {
+        return Err(reject(
+            "candidate does not cover exactly the missing file rows",
+        ));
+    }
+    let metadata = |document: &Value| {
+        let mut result = document.clone();
+        if let Some(fields) = result.as_object_mut() {
+            fields.remove("files");
+        }
+        result
+    };
+    if metadata(before) != metadata(candidate) {
+        return Err(reject("non-file FILEMAP declaration changed"));
+    }
+    Ok(missing)
 }
 // Scoped CI owns legacy seeds and selections; it consumes only shared union/closure mechanics.
 #[cfg(not(verus_keep_ghost))]
@@ -1766,9 +1854,9 @@ fn inventory_profile(
                 .retain(|path| base_tree.contains_key(path));
             adopted
         };
-        // Historical registrations, even partial ones, must go through their
-        // ordinary validation. Only a genuinely unregistered fixed endpoint
-        // has no old declarations or retired test bindings to read.
+        // Historical registrations retain all their structural checks and edges.
+        // Only missing file rows are deferred to the inventory-only repair gate;
+        // a genuinely unregistered endpoint has no old declarations to read.
         let has_registration = p
             .registration_config
             .iter()
@@ -1797,6 +1885,7 @@ fn inventory_profile(
                 &query,
                 program,
                 !has_profile,
+                true,
             )?)
         }
     } else {
@@ -1816,7 +1905,30 @@ fn inventory_profile(
         &query,
         program,
         false,
+        false,
     )?;
+    let repaired_files = if let Some(old) = &old {
+        let repaired = forward_file_registration(
+            base.ok_or("missing previous commit")?,
+            &p.filemap,
+            &old.tree,
+            &old.filemap,
+            &new.tree,
+            &new.filemap,
+        )?;
+        if !repaired.is_empty()
+            && (old.registry != new.registry || old.policy.units != new.policy.units)
+        {
+            return Err(format!(
+                "unregistered tracked path at {}: {}; forward registration denied: projects or CI unit declarations changed",
+                base.ok_or("missing previous commit")?,
+                repaired.first().ok_or("missing repaired path")?
+            ));
+        }
+        repaired
+    } else {
+        BTreeSet::new()
+    };
     if let Some(base_tree) = old
         .as_ref()
         .map(|snapshot| &snapshot.tree)
@@ -1835,6 +1947,12 @@ fn inventory_profile(
     }
     let (mut paths, mut selected, mut selection_explanation, affected) =
         ci_impact(&query, program, root, old.as_ref(), &new)?;
+    if !repaired_files.is_empty() {
+        selection_explanation["forward_file_registration"] = object!({
+            "base": base, "original_unregistered_files": repaired_files,
+            "inventory_only": true, "candidate_inventory_complete": true
+        });
+    }
     if let Some(base_tree) = unregistered_base {
         // The candidate's file rows are being adopted for the first time.
         // Select the whole new inventory while reporting the actual Git delta.
